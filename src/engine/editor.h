@@ -2,7 +2,10 @@
 
 #include <QColor>
 #include <QHash>
+#include <QImage>
+#include <QMatrix4x4>
 #include <QObject>
+#include <QTransform>
 #include <QTimer>
 #include <QVariantList>
 #include <functional>
@@ -48,6 +51,10 @@ class Editor : public QObject {
     Q_PROPERTY(bool focusMode READ focusMode WRITE setFocusMode NOTIFY layersChanged)
     Q_PROPERTY(QStringList hiddenHere READ hiddenHere NOTIFY hiddenHereChanged)
     Q_PROPERTY(QVariantList boxes READ boxes NOTIFY boxesChanged)
+    Q_PROPERTY(bool selecting READ selecting NOTIFY selectionStateChanged)
+    Q_PROPERTY(QMatrix4x4 selMatrix READ selMatrix NOTIFY selectionStateChanged)
+    Q_PROPERTY(QSizeF selSize READ selSize NOTIFY selectionStateChanged)
+    Q_PROPERTY(bool selUniform READ selUniform WRITE setSelUniform NOTIFY selectionStateChanged)
     Q_PROPERTY(QString boxKind READ boxKind WRITE setBoxKind NOTIFY boxesChanged)
     Q_PROPERTY(int selectedBox READ selectedBox WRITE setSelectedBox NOTIFY boxesChanged)
     Q_PROPERTY(QVariantList frames READ frames NOTIFY framesChanged)
@@ -160,6 +167,29 @@ public:
     Q_INVOKABLE void activateTab(int i);
     Q_INVOKABLE void closeAll();
 
+    // Seleção flutuante: levanta um pedaço da camada atual, que pode ser movido, escalado, girado e espelhado
+    // antes de ser aplicado de volta (um único desfazer). Enquanto flutua, o buraco fica na camada.
+    bool selecting() const { return m_selActive; }
+    QMatrix4x4 selMatrix() const { return QMatrix4x4(m_selXf); }
+    QSizeF selSize() const { return m_selActive ? QSizeF(m_selImg.size()) : QSizeF(); }
+    bool selUniform() const { return m_selUniform; }
+    void setSelUniform(bool v) { if (v != m_selUniform) { m_selUniform = v; emit selectionStateChanged(); } }
+    const QImage &selImage() const { return m_selImg; }
+    const QTransform &selTransform() const { return m_selXf; }
+    int selFrame() const { return m_selActive && m_doc ? m_doc->frameIndex(m_selUid) : -1; }
+    Q_INVOKABLE bool selectRect(double x, double y, double w, double h);   // levanta o conteúdo do retângulo (encolhido ao que tem tinta)
+    Q_INVOKABLE bool selectAll();
+    Q_INVOKABLE void commitSelection();
+    Q_INVOKABLE void cancelSelection();
+    Q_INVOKABLE void deleteSelection();
+    Q_INVOKABLE void flipSelection(bool horizontal);
+    Q_INVOKABLE void rotateSelection(double degrees);
+    Q_INVOKABLE void scaleSelection(double factor);
+    Q_INVOKABLE int selHit(double x, double y, double tol) const;   // 0 fora, 1 dentro (mover), 2..5 cantos (escalar)
+    void beginSelDrag(int kind, double x, double y);
+    void dragSel(double x, double y);
+    void endSelDrag();
+
     // caixas do quadro atual (hitbox/hurtbox/encaixe/evento)
     Q_INVOKABLE int addBox(const QString &kind, double x, double y, double w = 0, double h = 0);
     Q_INVOKABLE void removeBox(int i);
@@ -231,6 +261,8 @@ signals:
     void layersChanged();
     void hiddenHereChanged();
     void boxesChanged();
+    void selectionStateChanged();
+    void selectionDirty(const QRect &docRect);   // área do desenho a recompor
     void framesChanged();
     void brushChanged();
     void smoothChanged();
@@ -265,6 +297,15 @@ private:
     QString m_tool = "brush";
     int m_fillGap = 3;
     bool m_focus = false;
+    bool m_selActive = false, m_selDiscard = false, m_selUniform = true;
+    QImage m_selImg, m_selCelBefore;
+    QTransform m_selXf, m_selXf0, m_selDragXf;
+    QRect m_selSrc;
+    QString m_selUid, m_selLayer;
+    int m_selKind = 0;
+    QPointF m_selStart;
+    QRect selDirtyRect() const;
+    void selChanged(const QRect &before);
     bool m_fillAll = false;
     QString m_boxKind = "hit";
     int m_selBox = -1;

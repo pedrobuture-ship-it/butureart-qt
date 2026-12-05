@@ -80,6 +80,25 @@ Rectangle {
                     FieldRow { visible: (editor.tool === "brush" || editor.tool === "eraser") && (editor.smoothMode === "weighted" || editor.smoothMode === "stabilizer"); label: qsTr("Alcance")
                         Slide { Layout.fillWidth: true; from: 3; to: 150; value: editor.smoothDistance; onMoved: (v) => editor.smoothDistance = Math.round(v) }
                         Text { text: Math.round(editor.smoothDistance); color: c.textDim; font.pixelSize: 12; Layout.preferredWidth: 42; horizontalAlignment: Text.AlignRight } }
+                    SectionHeader { visible: editor.tool === "select"; text: qsTr("Seleção"); Layout.fillWidth: true }
+                    Text { visible: editor.tool === "select" && !editor.selecting; Layout.fillWidth: true; Layout.leftMargin: 12; Layout.rightMargin: 12; wrapMode: Text.WordWrap
+                           text: qsTr("Arraste um retângulo sobre o desenho (Ctrl+A seleciona tudo da camada). Depois mova, escale pelos cantos, gire ou espelhe."); color: c.textFaint; font.pixelSize: 12 }
+                    FieldRow { visible: editor.tool === "select" && editor.selecting; stacked: true; label: qsTr("Transformar")
+                        RowLayout { Layout.fillWidth: true; spacing: 4
+                            Btn { icon: "RotateCcw"; bordered: true; tip: qsTr("Girar 15° para a esquerda"); onClicked: editor.rotateSelection(-15) }
+                            Btn { icon: "RotateCw"; bordered: true; tip: qsTr("Girar 15° para a direita"); onClicked: editor.rotateSelection(15) }
+                            Btn { icon: "FlipHorizontal2"; bordered: true; tip: qsTr("Espelhar na horizontal"); onClicked: editor.flipSelection(true) }
+                            Btn { icon: "FlipVertical2"; bordered: true; tip: qsTr("Espelhar na vertical"); onClicked: editor.flipSelection(false) }
+                            Btn { icon: "Minus"; bordered: true; tip: qsTr("Diminuir 10%"); onClicked: editor.scaleSelection(0.9) }
+                            Btn { icon: "Plus"; bordered: true; tip: qsTr("Aumentar 10%"); onClicked: editor.scaleSelection(1.1) }
+                        } }
+                    FieldRow { visible: editor.tool === "select" && editor.selecting; label: qsTr("Proporção")
+                        Check { checked: editor.selUniform; text: qsTr("manter ao escalar"); onToggled: (v) => editor.selUniform = v } }
+                    FieldRow { visible: editor.tool === "select" && editor.selecting; stacked: true; label: ""
+                        RowLayout { Layout.fillWidth: true; spacing: 6
+                            Btn { text: qsTr("Aplicar"); primary: true; onClicked: editor.commitSelection() }
+                            Btn { text: qsTr("Cancelar"); bordered: true; onClicked: editor.cancelSelection() }
+                            Btn { text: qsTr("Apagar"); bordered: true; onClicked: editor.deleteSelection() } } }
                     FieldRow { visible: editor.tool === "fill"; label: qsTr("Quadros")
                         Check { checked: editor.fillAll; text: qsTr("pintar em todos os quadros"); onToggled: (v) => editor.fillAll = v } }
                     FieldRow { visible: editor.tool === "fill"; label: qsTr("Fechar falhas")

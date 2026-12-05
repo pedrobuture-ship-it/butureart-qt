@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 const dir = "/home/buture/Projects/butureart/node_modules/lucide-react/dist/esm/icons";
-const names = "ArrowDown ArrowUp Bone Boxes Brush ChevronDown ChevronRight ChevronsLeft ChevronsRight ChevronsUpDown Clapperboard Clock Copy Crosshair Eraser Eye EyeOff FilePlus2 Film FlipHorizontal2 Folder FolderOpen FolderTree Grid2x2X Grid3x3 Hand House Lasso Layers Layers2 Link2 Lock Map Maximize2 Monitor Moon Move3d PaintBucket Palette PanelBottom PanelLeft PanelRight Pause Pencil PenLine PenTool PersonStanding Pipette Play Plus Redo2 Repeat RotateCcw Save Scissors Search Settings2 ShieldAlert SkipBack SkipForward SlidersHorizontal Square SquareDashed Stamp Sun Trash2 Undo2 Unlock Upload User Wand2 Waypoints X ZoomIn ZoomOut Image Check Minus".split(" ");
+const names = "ArrowDown ArrowUp Bone Boxes Brush ChevronDown ChevronRight ChevronsLeft ChevronsRight ChevronsUpDown Clapperboard Clock Copy Crosshair Eraser Eye EyeOff FilePlus2 Film FlipHorizontal2 Folder FolderOpen FolderTree Grid2x2X Grid3x3 Hand House Lasso Layers Layers2 Link2 Lock Map Maximize2 Monitor Moon Move3d PaintBucket Palette PanelBottom PanelLeft PanelRight Pause Pencil PenLine PenTool PersonStanding Pipette Play Plus Redo2 Repeat RotateCcw Save Scissors Search Settings2 ShieldAlert SkipBack SkipForward SlidersHorizontal Square SquareDashed Stamp Sun Trash2 Undo2 Unlock Upload User Wand2 Waypoints X ZoomIn ZoomOut Image Check Minus BoxSelect RotateCw FlipVertical2 Scaling".split(" ");
 const kebab = (n) => n.replace(/([a-z])([A-Z0-9])/g, "$1-$2").replace(/([0-9])([A-Z])/g, "$1-$2").toLowerCase();
 const out = {};
 const missing = [];

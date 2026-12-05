@@ -84,7 +84,7 @@ protected:
     void keyReleaseEvent(QKeyEvent *e) override;
 
 private:
-    enum class Mode { None, Draw, Erase, Pan, Rotate, Click, Pick, Undo, Box };
+    enum class Mode { None, Draw, Erase, Pan, Rotate, Click, Pick, Undo, Box, Select };
     static Mode actionMode(const QString &action);
     static constexpr int TILE = 256;
 
@@ -125,6 +125,8 @@ private:
     bool m_hovering = false;
     enum class BoxAct { Create, Move, Resize };
     BoxAct m_boxAct = BoxAct::Create;
+    int m_selDragKind = 0;      // arrastando a seleção flutuante (1 mover, 2..5 escalar)
+    bool m_selBand = false;     // desenhando o retângulo de seleção
     int m_boxIdx = -1;
     bool m_boxCreating = false;
     QPointF m_boxStart;

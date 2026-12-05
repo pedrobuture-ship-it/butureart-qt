@@ -20,6 +20,7 @@ Rectangle {
         { id: "picker", label: qsTr("Conta-gotas"), key: "I", icon: "Pipette" },
         { id: "hand", label: qsTr("Mão (mover tela)"), key: "H", icon: "Hand", group: true },
         { id: "pivot", label: qsTr("Pivô do quadro"), key: "P", icon: "Crosshair" },
+        { id: "select", label: qsTr("Selecionar e transformar"), key: "S", icon: "BoxSelect" },
         { id: "box", label: qsTr("Caixas (ataque, dano, encaixe, evento)"), key: "X", icon: "SquareDashed" }
     ]
 
@@ -112,10 +113,32 @@ Rectangle {
                     if (ok.length) app.importReferences(ok); else app.toast(qsTr("Solte uma imagem (png, jpg, webp…)."))
                 }
             }
+            // seleção flutuante: moldura e alças seguem a transformação
+            Item {
+                id: selLayer
+                visible: editor.selecting
+                width: editor.docWidth; height: editor.docHeight
+                transform: Matrix4x4 { matrix: canvas.viewMatrix }
+                readonly property real u: 1 / Math.max(0.05, canvas.zoom)
+                Item {
+                    width: editor.selSize.width; height: editor.selSize.height
+                    transform: Matrix4x4 { matrix: editor.selMatrix }
+                    Rectangle { anchors.fill: parent; color: "transparent"; border.width: selLayer.u; border.color: c.accent }
+                }
+                Repeater {
+                    model: [ Qt.point(0, 0), Qt.point(1, 0), Qt.point(1, 1), Qt.point(0, 1) ]
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property point at: editor.selMatrix.map(Qt.point(modelData.x * editor.selSize.width, modelData.y * editor.selSize.height))
+                        x: at.x - 6 * selLayer.u; y: at.y - 6 * selLayer.u; width: 12 * selLayer.u; height: width
+                        color: "white"; border.color: c.accent; border.width: selLayer.u
+                    }
+                }
+            }
             // caixas do quadro (em coordenadas do desenho; a matriz da vista leva até a tela)
             Item {
                 id: boxLayer
-                visible: editor.hasDoc && (editor.boxes.length > 0 || editor.tool === "box")
+                visible: editor.hasDoc && (editor.boxes.length > 0 || editor.tool === "box" || canvas.boxPreview.width > 0)
                 opacity: editor.tool === "box" ? 1 : 0.4
                 width: editor.docWidth; height: editor.docHeight
                 transform: Matrix4x4 { matrix: canvas.viewMatrix }
@@ -149,7 +172,8 @@ Rectangle {
                 Rectangle {
                     visible: canvas.boxPreview.width > 0
                     x: canvas.boxPreview.x; y: canvas.boxPreview.y; width: canvas.boxPreview.width; height: canvas.boxPreview.height
-                    color: Qt.alpha(boxLayer.color(editor.boxKind), 0.12); border.width: 2 * boxLayer.u; border.color: boxLayer.color(editor.boxKind)
+                    color: Qt.alpha(editor.tool === "select" ? c.accent : boxLayer.color(editor.boxKind), 0.12); border.width: 2 * boxLayer.u
+                    border.color: editor.tool === "select" ? c.accent : boxLayer.color(editor.boxKind)
                 }
             }
             // cruz do pivô do quadro

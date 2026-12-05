@@ -1,5 +1,6 @@
 #include "engine/editor.h"
 
+#include <QPainter>
 #include <QSettings>
 #include <algorithm>
 
@@ -25,6 +26,8 @@ Editor::Editor(Project *project, QObject *parent) : QObject(parent), m_project(p
         setFrame(indexAtTick(m_seq, m_tick, m_doc->loop));
     });
     if (m_project) {
+        connect(m_project, &Project::closing, this, [this] { commitSelection(); });
+        connect(m_project, &Project::aboutToSave, this, [this] { commitSelection(); });
         connect(m_project, &Project::closing, this, &Editor::closeAll);
         connect(m_project, &Project::changed, this, [this] { emit tabsChanged(); emit docChanged(); });
     }
@@ -157,6 +160,7 @@ QString Editor::animName() const {
 // ───────── estado simples ─────────
 
 void Editor::setFrame(int f) {
+    if (f != m_frame) commitSelection();
     if (!m_doc) return;
     f = std::clamp(f, 0, int(m_doc->frames.size()) - 1);
     if (f == m_frame) return;
@@ -174,6 +178,7 @@ void Editor::step(int delta) {
 }
 
 void Editor::setLayerId(const QString &id) {
+    if (id != m_layerId) commitSelection();
     if (id == m_layerId) return;
     m_layerId = id;
     emit layerChanged();
@@ -184,6 +189,7 @@ const LayerDef *Editor::currentLayer() const { return m_doc ? m_doc->layer(m_lay
 
 void Editor::setTool(const QString &t) {
     if (t == m_tool) return;
+    if (t != "select") commitSelection();
     m_tool = t;
     emit toolChanged();
     emit brushChanged();
@@ -306,7 +312,10 @@ void Editor::setLoopMode(const QString &m) {
     emit animChanged();
 }
 
-void Editor::undo() { if (m_doc) m_doc->history.undo(); }
+void Editor::undo() {
+    if (m_selActive) { cancelSelection(); return; }   // desfazer com algo flutuando solta o que estava sendo mexido
+    if (m_doc) m_doc->history.undo();
+}
 void Editor::redo() { if (m_doc) m_doc->history.redo(); }
 
 // ───────── camadas ─────────
@@ -394,6 +403,7 @@ void Editor::setFocusMode(bool v) {
 
 // Uma edição estrutural (camadas/quadros) desfazível: guarda as listas antes e depois (as imagens são compartilhadas).
 void Editor::snapshot(const QString &label, const std::function<void()> &mutate) {
+    commitSelection();
     if (!m_doc) return;
     AnimDoc *d = m_doc;
     const auto beforeF = d->frames;
@@ -1039,3 +1049,209 @@ void Editor::endBoxEdit() {
     d->markDirty(m_frame);
     d->notifyEdited(m_frame);
 }
+
+// ───────── seleção flutuante ─────────
+
+static QRect inkBounds(const QImage &img, const QRect &within) {
+    const QRect r = within.intersected(img.rect());
+    int x0 = r.right() + 1, y0 = r.bottom() + 1, x1 = r.left() - 1, y1 = r.top() - 1;
+    for (int y = r.top(); y <= r.bottom(); ++y) {
+        const QRgb *row = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+        for (int x = r.left(); x <= r.right(); ++x)
+            if (qAlpha(row[x])) { x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y); }
+    }
+    return x1 < x0 ? QRect() : QRect(QPoint(x0, y0), QPoint(x1, y1));
+}
+
+QRect Editor::selDirtyRect() const {
+    if (!m_selActive || !m_doc) return {};
+    const QRect now = m_selXf.mapRect(QRectF(QPointF(0, 0), QSizeF(m_selImg.size()))).toAlignedRect().adjusted(-2, -2, 2, 2);
+    return (now | m_selSrc).intersected(QRect(QPoint(0, 0), m_doc->size()));
+}
+
+void Editor::selChanged(const QRect &before) {
+    emit selectionStateChanged();
+    emit selectionDirty((before | selDirtyRect()).intersected(m_doc ? QRect(QPoint(0, 0), m_doc->size()) : QRect()));
+}
+
+bool Editor::selectRect(double x, double y, double w, double h) {
+    if (!m_doc || m_frame >= m_doc->frames.size()) return false;
+    commitSelection();
+    const LayerDef *l = currentLayer();
+    if (!l || !paintable(*l)) { emit message("A camada está travada ou escondida"); return false; }
+    QImage *cel = const_cast<QImage *>(m_doc->cel(m_frame, l->id));
+    if (!cel) { emit message("Nada para selecionar nesta camada"); return false; }
+    const QRect box = inkBounds(*cel, QRectF(x, y, w, h).toAlignedRect());
+    if (box.isEmpty()) { emit message("Nada para selecionar nesse retângulo"); return false; }
+    m_selCelBefore = *cel;
+    m_selImg = cel->copy(box);
+    QImage &dst = m_doc->ensureCel(m_frame, l->id);
+    QPainter p(&dst);
+    p.setCompositionMode(QPainter::CompositionMode_Clear);
+    for (int yy = box.top(); yy <= box.bottom(); ++yy) p.fillRect(box.left(), yy, box.width(), 1, Qt::transparent);
+    p.end();
+    m_selSrc = box;
+    m_selXf = m_selXf0 = QTransform::fromTranslate(box.x(), box.y());
+    m_selUid = m_doc->frames[m_frame].uid;
+    m_selLayer = l->id;
+    m_selActive = true;
+    m_selDiscard = false;
+    m_doc->notifyPainted(m_frame, box);
+    selChanged(box);
+    return true;
+}
+
+bool Editor::selectAll() {
+    if (!m_doc) return false;
+    return selectRect(0, 0, m_doc->width(), m_doc->height());
+}
+
+void Editor::cancelSelection() {
+    if (!m_selActive) return;
+    const int f = m_doc->frameIndex(m_selUid);
+    const QRect dirty = selDirtyRect();
+    if (f >= 0) {
+        m_doc->ensureCel(f, m_selLayer) = m_selCelBefore;
+        m_doc->notifyPainted(f, dirty);
+    }
+    m_selActive = false;
+    m_selImg = m_selCelBefore = QImage();
+    emit selectionStateChanged();
+    emit selectionDirty(dirty);
+}
+
+void Editor::deleteSelection() {
+    if (!m_selActive) return;
+    m_selDiscard = true;
+    commitSelection();
+}
+
+void Editor::commitSelection() {
+    if (!m_selActive) return;
+    AnimDoc *d = m_doc;
+    const int f = d->frameIndex(m_selUid);
+    const QString layer = m_selLayer, uid = m_selUid;
+    const QRect dirty = selDirtyRect();
+    const bool changed = m_selDiscard || m_selXf != m_selXf0;
+    const QImage before = m_selCelBefore;
+    const QImage img = m_selImg;
+    const QTransform xf = m_selXf;
+    const bool discard = m_selDiscard;
+    m_selActive = false;
+    m_selImg = m_selCelBefore = QImage();
+    if (f < 0) { emit selectionStateChanged(); return; }
+    QImage &cel = d->ensureCel(f, layer);
+    if (!changed) {
+        cel = before;   // nada mudou: volta exatamente como estava, sem entrar no histórico
+    } else if (!discard) {
+        QPainter p(&cel);
+        const bool plain = xf.type() <= QTransform::TxTranslate;
+        p.setRenderHint(QPainter::SmoothPixmapTransform, !plain);
+        p.setTransform(xf);
+        p.drawImage(0, 0, img);
+    }
+    if (changed) {
+        const QImage beforePatch = before.copy(dirty), afterPatch = cel.copy(dirty);
+        Command c;
+        c.label = discard ? "Apagar seleção" : "Transformar seleção";
+        c.bytes = beforePatch.sizeInBytes() * 2;
+        c.undo = [=] {
+            const int fi = d->frameIndex(uid);
+            if (fi < 0) return;
+            putPatch(d->ensureCel(fi, layer), beforePatch, dirty.topLeft());
+            d->notifyPainted(fi, dirty);
+            d->notifyEdited(fi);
+        };
+        c.redo = [=] {
+            const int fi = d->frameIndex(uid);
+            if (fi < 0) return;
+            putPatch(d->ensureCel(fi, layer), afterPatch, dirty.topLeft());
+            d->notifyPainted(fi, dirty);
+            d->notifyEdited(fi);
+        };
+        d->history.push(std::move(c));
+        d->notifyEdited(f);
+    }
+    d->notifyPainted(f, dirty);
+    emit selectionStateChanged();
+    emit selectionDirty(dirty);
+}
+
+static QTransform aboutPoint(const QPointF &c, const std::function<void(QTransform &)> &op) {
+    QTransform t;
+    t.translate(c.x(), c.y());
+    op(t);
+    t.translate(-c.x(), -c.y());
+    return t;
+}
+
+void Editor::flipSelection(bool horizontal) {
+    if (!m_selActive) return;
+    const QRect before = selDirtyRect();
+    const QPointF c(m_selImg.width() / 2.0, m_selImg.height() / 2.0);
+    m_selXf = aboutPoint(c, [&](QTransform &t) { horizontal ? t.scale(-1, 1) : t.scale(1, -1); }) * m_selXf;
+    selChanged(before);
+}
+
+void Editor::rotateSelection(double degrees) {
+    if (!m_selActive) return;
+    const QRect before = selDirtyRect();
+    const QPointF c(m_selImg.width() / 2.0, m_selImg.height() / 2.0);
+    m_selXf = aboutPoint(c, [&](QTransform &t) { t.rotate(degrees); }) * m_selXf;
+    selChanged(before);
+}
+
+void Editor::scaleSelection(double factor) {
+    if (!m_selActive || factor <= 0.01) return;
+    const QRect before = selDirtyRect();
+    const QPointF c(m_selImg.width() / 2.0, m_selImg.height() / 2.0);
+    m_selXf = aboutPoint(c, [&](QTransform &t) { t.scale(factor, factor); }) * m_selXf;
+    selChanged(before);
+}
+
+int Editor::selHit(double x, double y, double tol) const {
+    if (!m_selActive) return 0;
+    const double w = m_selImg.width(), h = m_selImg.height();
+    const QPointF corners[4] = {{0, 0}, {w, 0}, {w, h}, {0, h}};
+    for (int i = 0; i < 4; ++i) {
+        const QPointF d = m_selXf.map(corners[i]) - QPointF(x, y);
+        if (std::hypot(d.x(), d.y()) <= tol * 1.6) return 2 + i;
+    }
+    bool ok = false;
+    const QPointF l = m_selXf.inverted(&ok).map(QPointF(x, y));
+    return ok && QRectF(0, 0, w, h).adjusted(-tol / 2, -tol / 2, tol / 2, tol / 2).contains(l) ? 1 : 0;
+}
+
+void Editor::beginSelDrag(int kind, double x, double y) {
+    m_selKind = kind;
+    m_selStart = QPointF(x, y);
+    m_selDragXf = m_selXf;
+}
+
+void Editor::dragSel(double x, double y) {
+    if (!m_selActive || !m_selKind) return;
+    const QRect before = selDirtyRect();
+    if (m_selKind == 1) {
+        const QPointF d = QPointF(x, y) - m_selStart;
+        m_selXf = m_selDragXf * QTransform::fromTranslate(std::round(d.x()), std::round(d.y()));
+    } else {
+        bool ok = false;
+        const QTransform inv = m_selDragXf.inverted(&ok);
+        if (!ok) return;
+        const double w = m_selImg.width(), h = m_selImg.height();
+        const QPointF corners[4] = {{0, 0}, {w, 0}, {w, h}, {0, h}};
+        const QPointF c = corners[m_selKind - 2], f = corners[(m_selKind - 2 + 2) % 4];
+        const QPointF p = inv.map(QPointF(x, y));
+        double sx = (p.x() - f.x()) / (c.x() - f.x()), sy = (p.y() - f.y()) / (c.y() - f.y());
+        if (m_selUniform) {
+            const QPointF v = c - f, q = p - f;
+            sx = sy = (q.x() * v.x() + q.y() * v.y()) / (v.x() * v.x() + v.y() * v.y());
+        }
+        sx = std::max(0.02, sx);
+        sy = std::max(0.02, sy);
+        m_selXf = aboutPoint(f, [&](QTransform &t) { t.scale(sx, sy); }) * m_selDragXf;
+    }
+    selChanged(before);
+}
+
+void Editor::endSelDrag() { m_selKind = 0; }

@@ -88,6 +88,7 @@ void PaintCanvas::setEditor(Editor *e) {
         connect(m_editor, &Editor::brushChanged, this, &PaintCanvas::hoverChanged);
         connect(m_editor, &Editor::onionChanged, this, [this] { buildOnion(); recompose(QRect()); });
         connect(m_editor, &Editor::layersChanged, this, [this] { buildOnion(); recompose(QRect()); });
+        connect(m_editor, &Editor::selectionDirty, this, [this](const QRect &r) { recompose(r); });
         if (m_editor->project()) connect(m_editor->project(), &Project::referencesChanged, this, [this] { recompose(QRect()); });
         connect(m_editor, &Editor::playingChanged, this, [this] { buildOnion(); recompose(QRect()); });
     }
@@ -169,6 +170,12 @@ void PaintCanvas::blendDisplay(const QRect &rect) {
     drawRefs(p, false);   // referências por baixo
     if (!m_onionImg.isNull()) p.drawImage(r.topLeft(), m_onionImg, r);
     p.drawImage(r.topLeft(), m_frameImg, r);
+    if (m_editor && m_editor->selecting() && m_editor->selFrame() == m_editor->frame()) {   // o que está flutuando fica por cima
+        p.setRenderHint(QPainter::SmoothPixmapTransform, m_editor->selTransform().type() > QTransform::TxTranslate);
+        p.setTransform(m_editor->selTransform());
+        p.drawImage(0, 0, m_editor->selImage());
+        p.resetTransform();
+    }
     drawRefs(p, true);    // e por cima
 }
 
@@ -450,6 +457,7 @@ PaintCanvas::Mode PaintCanvas::modeFor(Qt::MouseButtons b, bool eraserEnd) const
     if (m_editor && (b & Qt::MiddleButton)) { const Mode m = actionMode(m_editor->penConfig()->middle()); if (m != Mode::Draw) return m; }
     if (m_editor && (b & Qt::RightButton)) { const Mode m = actionMode(m_editor->penConfig()->right()); if (m != Mode::Draw) return m; }
     if (tool == "box") return Mode::Box;
+    if (tool == "select") return Mode::Select;
     if (tool == "fill" || tool == "picker" || tool == "pivot") return Mode::Click;
     if (eraserEnd || tool == "eraser") return Mode::Erase;
     return Mode::Draw;
@@ -470,6 +478,17 @@ void PaintCanvas::begin(const QPointF &ip, double pressure, Mode mode) {
     }
     if (!m_editor || !m_doc) { m_mode = Mode::None; return; }
     if (mode == Mode::Undo) { m_editor->undo(); m_mode = Mode::None; return; }
+    if (mode == Mode::Select) {
+        const QPointF d = itemToDoc(ip.x(), ip.y());
+        const int hit = m_editor->selHit(d.x(), d.y(), 8 / std::max(0.05, m_zoom));
+        if (hit) { m_selDragKind = hit; m_editor->beginSelDrag(hit, d.x(), d.y()); return; }
+        m_editor->commitSelection();   // clicar fora aplica e começa outra seleção
+        m_selBand = true;
+        m_boxStart = d;
+        m_boxPreview = QRectF(d, QSizeF(0.01, 0.01));
+        emit boxPreviewChanged();
+        return;
+    }
     if (mode == Mode::Box) {
         const QPointF d = itemToDoc(ip.x(), ip.y());
         const double tol = 8 / std::max(0.05, m_zoom);
@@ -520,6 +539,14 @@ void PaintCanvas::begin(const QPointF &ip, double pressure, Mode mode) {
 
 void PaintCanvas::move(const QPointF &ip, double pressure) {
     if (m_mode == Mode::Click) { setHover(ip, true); m_lastItem = ip; return; }
+    if (m_mode == Mode::Select) {
+        setHover(ip, true);
+        const QPointF d = itemToDoc(ip.x(), ip.y());
+        m_lastItem = ip;
+        if (m_selDragKind) m_editor->dragSel(d.x(), d.y());
+        else if (m_selBand) { m_boxPreview = QRectF(m_boxStart, d).normalized(); emit boxPreviewChanged(); }
+        return;
+    }
     if (m_mode == Mode::Box) {
         setHover(ip, true);
         const QPointF d = itemToDoc(ip.x(), ip.y());
@@ -574,6 +601,17 @@ void PaintCanvas::flushPending() {
 
 void PaintCanvas::finish() {
     m_tick.stop();
+    if (m_mode == Mode::Select && m_editor) {
+        if (m_selDragKind) m_editor->endSelDrag();
+        else if (m_selBand) {
+            const QRectF r = m_boxPreview;
+            m_boxPreview = QRectF();
+            emit boxPreviewChanged();
+            if (r.width() >= 3 && r.height() >= 3) m_editor->selectRect(r.x(), r.y(), r.width(), r.height());
+        }
+        m_selDragKind = 0;
+        m_selBand = false;
+    }
     if (m_mode == Mode::Box && m_editor) {
         if (m_boxIdx >= 0) m_editor->endBoxEdit();
         else if (m_boxAct == BoxAct::Create && m_boxCreating) {

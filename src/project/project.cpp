@@ -545,6 +545,7 @@ void Project::saveNow() {
 
 void Project::doSave() {
     if (!isOpen()) return;
+    emit aboutToSave();
     if (m_dirtyProject) { writeProjectJson(); m_dirtyProject = false; }
     for (const QString &id : std::as_const(m_dirtyChars))
         if (m_chars.contains(id)) writeCharacter(m_chars[id]);

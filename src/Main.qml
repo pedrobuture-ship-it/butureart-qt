@@ -190,6 +190,11 @@ ApplicationWindow {
     Shortcut { sequence: "M"; enabled: !win.typing; onActivated: if (canvas) canvas.mirrored = !canvas.mirrored }
     Shortcut { sequence: "Home"; enabled: !win.typing; onActivated: if (canvas) canvas.fitView() }
     Shortcut { sequence: "Delete"; enabled: editor.tool === "box" && editor.selectedBox >= 0 && !win.typing; onActivated: editor.removeBox(editor.selectedBox) }
+    Shortcut { sequence: "S"; enabled: editor.hasDoc && !win.typing; onActivated: editor.tool = "select" }
+    Shortcut { sequences: ["Return", "Enter"]; enabled: editor.selecting && !win.typing; onActivated: editor.commitSelection() }
+    Shortcut { sequence: "Escape"; enabled: editor.selecting && !win.typing; onActivated: editor.cancelSelection() }
+    Shortcut { sequence: "Delete"; enabled: editor.selecting && !win.typing; onActivated: editor.deleteSelection() }
+    Shortcut { sequence: "Ctrl+A"; enabled: editor.hasDoc && editor.tool === "select" && !win.typing; onActivated: editor.selectAll() }
     Shortcut { sequence: "X"; enabled: !win.typing; onActivated: editor.tool = "box" }
     Shortcut { sequence: "B"; enabled: !win.typing; onActivated: editor.tool = "brush" }
     Shortcut { sequence: "E"; enabled: !win.typing; onActivated: editor.tool = "eraser" }

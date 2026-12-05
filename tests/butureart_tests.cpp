@@ -862,6 +862,95 @@ private slots:
         QVERIFY(!QFile::exists(path + "/referencias/" + id + ".png"));
     }
 
+    void selectionMovesScalesFlipsAndUndoes() {
+        Rig r;
+        QVERIFY(r.ready());
+        AnimDoc *d = r.editor.doc();
+        // um quadrado vermelho 100x100 em (200,200) e um pontinho azul fora dele
+        {
+            QImage &im = d->ensureCel(0, "linha");
+            QPainter p(&im);
+            p.fillRect(200, 200, 100, 100, Qt::red);
+            p.fillRect(600, 600, 20, 20, Qt::blue);
+        }
+        auto alphaAt = [&](int x, int y) { return qAlpha(d->cel(0, "linha")->pixel(x, y)); };
+        r.editor.setTool("select");
+        auto drag = [&](double x0, double y0, double x1, double y1) {
+            const QPointF a = r.at(x0, y0), b = r.at(x1, y1);
+            tablet(r.window, QEvent::TabletPress, a, 0.5, Qt::LeftButton, Qt::LeftButton);
+            for (int i = 1; i <= 10; ++i) tablet(r.window, QEvent::TabletMove, a + (b - a) * i / 10, 0.5, Qt::NoButton, Qt::LeftButton);
+            tablet(r.window, QEvent::TabletRelease, b, 0, Qt::LeftButton, Qt::NoButton);
+        };
+        // retângulo grande em volta do quadrado; encolhe ao que tem tinta e não pega o ponto azul
+        drag(150, 150, 400, 400);
+        QVERIFY(r.editor.selecting());
+        QCOMPARE(r.editor.selSize().toSize(), QSize(100, 100));
+        QCOMPARE(alphaAt(250, 250), 0);        // o buraco fica na camada enquanto flutua
+        QVERIFY(alphaAt(610, 610) > 0);
+        // arrastar de dentro move
+        drag(250, 250, 350, 300);
+        QVERIFY(r.editor.selecting());
+        r.editor.commitSelection();
+        QVERIFY(!r.editor.selecting());
+        QCOMPARE(alphaAt(250, 250), 0);
+        QVERIFY(alphaAt(350, 300) > 250);       // (250,250)+(100,50)
+        QVERIFY(alphaAt(610, 610) > 0);
+        // um desfazer desfaz o movimento inteiro
+        r.editor.undo();
+        QVERIFY(alphaAt(250, 250) > 250);
+        QCOMPARE(alphaAt(350, 300), 0);
+        r.editor.redo();
+        QVERIFY(alphaAt(350, 300) > 250);
+
+        // escalar pelo canto: o quadrado de 100 vira ~200 (proporcional)
+        drag(280, 230, 500, 400);               // pega o quadrado já movido (300..400 x 250..350)
+        QCOMPARE(r.editor.selSize().toSize(), QSize(100, 100));
+        QVERIFY(r.editor.selecting());
+        const QPointF br = r.editor.selTransform().map(QPointF(100, 100));
+        drag(br.x(), br.y(), br.x() + 100, br.y() + 100);
+        QVERIFY2(qAbs(r.editor.selTransform().m11() - 2.0) < 0.15, qPrintable(QString::number(r.editor.selTransform().m11())));
+        QVERIFY(qAbs(r.editor.selTransform().m11() - r.editor.selTransform().m22()) < 1e-6);   // proporcional
+        r.editor.commitSelection();
+        r.editor.undo();
+        // girar e espelhar não mudam o tamanho dos pixels; apagar tira do desenho e desfaz
+        drag(300, 200, 500, 400);
+        QVERIFY(r.editor.selecting());
+        r.editor.flipSelection(true);
+        r.editor.rotateSelection(90);
+        r.editor.deleteSelection();
+        QVERIFY(!r.editor.selecting());
+        QCOMPARE(alphaAt(350, 300), 0);
+        r.editor.undo();
+        QVERIFY(alphaAt(350, 300) > 250);
+
+        // esc cancela sem deixar rastro no histórico; ctrl+z com algo flutuando também solta
+        const int hist = d->history.size();
+        drag(300, 200, 500, 400);
+        QVERIFY(r.editor.selecting());
+        r.editor.rotateSelection(30);
+        r.editor.cancelSelection();
+        QVERIFY(alphaAt(350, 300) > 250);
+        QCOMPARE(d->history.size(), hist);
+        drag(300, 200, 500, 400);
+        r.editor.scaleSelection(1.5);
+        r.editor.undo();
+        QVERIFY(!r.editor.selecting());
+        QVERIFY(alphaAt(350, 300) > 250);
+
+        // trocar de quadro ou salvar aplica o que flutua
+        drag(300, 200, 500, 400);
+        QVERIFY(r.editor.selecting());
+        r.editor.flipSelection(true);
+        r.editor.addFrame(-1, -1);
+        QVERIFY(!r.editor.selecting());
+        r.editor.setFrame(0);
+        drag(300, 200, 500, 400);
+        QVERIFY(r.editor.selecting());
+        r.project.saveNow();
+        QVERIFY(!r.editor.selecting());
+        QVERIFY(r.warnings.isEmpty());
+    }
+
     void stampsFollowPressure() {
         const BrushDef ink = defaultBrushes()[1];
         QVERIFY(dynamics(ink, 1).radius > dynamics(ink, 0.1).radius * 3);

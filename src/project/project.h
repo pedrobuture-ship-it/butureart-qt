@@ -90,6 +90,7 @@ signals:
     void recentChanged();
     void referencesChanged();
     void toast(const QString &text);
+    void aboutToSave();   // para o editor aplicar o que ainda está flutuando
     void closing();   // antes de descartar os documentos
 
 private:
