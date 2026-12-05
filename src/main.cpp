@@ -12,6 +12,7 @@
 
 #include "cli.h"
 #include "engine/editor.h"
+#include "input/filepicker.h"
 #include "items/framethumbs.h"
 #include "project/exportcontroller.h"
 #include "project/project.h"
@@ -63,6 +64,7 @@ int main(int argc, char *argv[]) {
     }
 
     ExportController exporter(&project);
+    FilePicker picker;
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
@@ -70,6 +72,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("editor", &editor);
     engine.rootContext()->setContextProperty("project", &project);
     engine.rootContext()->setContextProperty("exporter", &exporter);
+    engine.rootContext()->setContextProperty("picker", &picker);
     engine.rootContext()->setContextProperty("ui", &skin);
     engine.addImageProvider("frame", new FrameThumbs(&editor));
     engine.load(QUrl("qrc:/Main.qml"));

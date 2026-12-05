@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 
 // Exportar para jogos: spritesheet + JSON, Godot (SpriteFrames), sequência de PNG, GIF, APNG, WebP, MP4, WebM.
 Sheet {
@@ -79,7 +80,11 @@ Sheet {
         Pill { id: bgField; Layout.preferredWidth: 100; placeholder: sheet.format === "mp4" || sheet.format === "webm" ? "#000000" : qsTr("transparente") }
     }
     Text { text: qsTr("Pasta de saída"); color: c.textDim; font.pixelSize: 12 }
-    Pill { id: outField; Layout.fillWidth: true }
+    RowLayout {
+        Layout.fillWidth: true; spacing: 6
+        Pill { id: outField; Layout.fillWidth: true }
+        Btn { icon: "FolderOpen"; text: qsTr("Escolher…"); bordered: true; tip: qsTr("Escolher a pasta"); onClicked: Window.window.pickFiles(qsTr("Pasta de saída"), {}, false, true, (p) => { outField.text = p[0]; sheet.open() }) }
+    }
     Text { text: qsTr("Nome dos arquivos (vazio = nome do personagem)"); color: c.textDim; font.pixelSize: 12 }
     Pill { id: nameField; Layout.fillWidth: true }
     Rectangle {

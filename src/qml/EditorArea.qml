@@ -103,6 +103,15 @@ Rectangle {
                 color: "transparent"; border.color: "#f2ffffff"; border.width: 1
                 Rectangle { anchors.fill: parent; anchors.margins: -1; radius: width / 2; color: "transparent"; border.color: "#b3000000" }
             }
+            // arrastar imagens do gerenciador de arquivos para cá importa como referência
+            DropArea {
+                anchors.fill: parent
+                keys: ["text/uri-list"]
+                onDropped: (drop) => {
+                    const ok = drop.urls.map(String).filter(u => /\.(png|jpe?g|webp|bmp|gif)$/i.test(u))
+                    if (ok.length) app.importReferences(ok); else app.toast(qsTr("Solte uma imagem (png, jpg, webp…)."))
+                }
+            }
             // caixas do quadro (em coordenadas do desenho; a matriz da vista leva até a tela)
             Item {
                 id: boxLayer

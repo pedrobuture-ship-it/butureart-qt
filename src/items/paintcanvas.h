@@ -92,6 +92,7 @@ private:
     void rebuild();
     void buildOnion();
     void blendDisplay(const QRect &r);
+    void drawRefs(QPainter &p, bool above);
     void composeLive(int frame, const QRect &r);
     void recompose(const QRect &docRect);
     void markTiles(const QRect &docRect);

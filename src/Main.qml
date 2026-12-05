@@ -45,6 +45,20 @@ ApplicationWindow {
     function toast(text) { toastText.text = text; toastBox.opacity = 1; toastTimer.restart() }
     function openQuick() { if (project.isOpen) quickOpen.open() }
     function openTablet() { tabletDiag.open() }
+    // seletor de arquivos do desktop (portal); o resultado vai para o callback de quem pediu
+    property var pickCb: null
+    function pickFiles(title, filters, multiple, folder, cb) { pickCb = cb; picker.pick(title, filters, multiple, folder) }
+    Connections {
+        target: picker
+        function onPicked(paths) { const cb = win.pickCb; win.pickCb = null; if (cb && paths.length) cb(paths) }
+        function onFailed(reason) { win.pickCb = null; win.toast(reason) }
+    }
+    readonly property var imageFilters: ({ "Imagens": "*.png *.jpg *.jpeg *.webp *.bmp *.gif" })
+    function importReferences(paths) {
+        let n = 0
+        for (const p of paths) if (project.importReference(p, editor.docWidth || 1024, editor.docHeight || 1024)) ++n
+        if (n) toast(qsTr("%1 referência(s) importada(s)").arg(n))
+    }
     function openExport() { if (editor.hasDoc) exportSheet.show() }
     function togglePreview() { previewWin.visible = !previewWin.visible; if (previewWin.visible) previewWin.raise() }
     function ask(title, label, initial, okText, cb) {

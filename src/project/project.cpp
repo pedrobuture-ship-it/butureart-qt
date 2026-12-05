@@ -1,6 +1,10 @@
 #include "project/project.h"
 
 #include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QUrl>
 #include <QPainter>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -137,6 +141,7 @@ bool Project::openProject(const QString &path) {
     if (!QFile::exists(p + "/project.json")) return false;
     m_path = p;
     m_json = readJson(p + "/project.json");
+    m_refImages.clear();
     load();
     pushRecent();
     setStatus("idle");
@@ -199,6 +204,7 @@ void Project::closeProject() {
     for (auto &c : m_chars) qDeleteAll(c.docs);
     m_chars.clear();
     m_charOrder.clear();
+    m_refImages.clear();
     m_dirtyDocs.clear();
     m_structDocs.clear();
     m_dirtyChars.clear();
@@ -231,6 +237,91 @@ QVariantList Project::recent() const {
         if (QFile::exists(p + "/project.json"))
             out << QVariantMap{{"path", p}, {"name", readJson(p + "/project.json").value("name").toString(QFileInfo(p).baseName())}};
     return out;
+}
+
+// ───────── referências ─────────
+
+QVariantList Project::references() const {
+    QVariantList l;
+    for (const QJsonValue &v : m_json.value("references").toArray()) l << v.toObject().toVariantMap();
+    return l;
+}
+
+QImage Project::referenceImage(const QString &id) {
+    if (m_refImages.contains(id)) return m_refImages[id];
+    for (const QJsonValue &v : m_json.value("references").toArray()) {
+        const QJsonObject o = v.toObject();
+        if (o["id"].toString() != id) continue;
+        QImage img(m_path + "/referencias/" + o["file"].toString());
+        if (!img.isNull()) img = img.convertedTo(QImage::Format_ARGB32_Premultiplied);
+        m_refImages[id] = img;
+        return img;
+    }
+    return {};
+}
+
+// Copia a imagem para referencias/ (como PNG), centraliza e ajusta ao canvas.
+QString Project::importReference(const QString &pathOrUrl, int fitW, int fitH) {
+    if (!isOpen()) return {};
+    const QString path = pathOrUrl.startsWith("file:") ? QUrl(pathOrUrl).toLocalFile() : pathOrUrl;
+    QImage img(path);
+    if (img.isNull()) { emit toast(tr("Não foi possível ler a imagem.")); return {}; }
+    img = img.convertedTo(QImage::Format_ARGB32_Premultiplied);
+    QJsonArray refs = m_json.value("references").toArray();
+    QStringList taken;
+    for (const QJsonValue &v : refs) taken << v.toObject()["id"].toString();
+    const QString base = QFileInfo(path).completeBaseName();
+    const QString id = uniqueSlug(base, taken);
+    QDir().mkpath(m_path + "/referencias");
+    if (!img.save(m_path + "/referencias/" + id + ".png")) { emit toast(tr("Não foi possível gravar a referência.")); return {}; }
+    const double scale = std::min({1.0, fitW * 0.9 / img.width(), fitH * 0.9 / img.height()});
+    refs.append(QJsonObject{{"id", id}, {"name", base}, {"file", id + ".png"}, {"x", int(std::lround((fitW - img.width() * scale) / 2))},
+                            {"y", int(std::lround((fitH - img.height() * scale) / 2))}, {"scale", scale}, {"opacity", 0.5}, {"visible", true}, {"above", false}});
+    m_json["references"] = refs;
+    m_refImages[id] = img;
+    m_dirtyProject = true;
+    setStatus("saving");
+    m_timer.start();
+    emit referencesChanged();
+    return id;
+}
+
+void Project::updateReference(const QString &id, const QString &key, const QVariant &value) {
+    QJsonArray refs = m_json.value("references").toArray();
+    for (int i = 0; i < refs.size(); ++i) {
+        QJsonObject o = refs[i].toObject();
+        if (o["id"].toString() != id) continue;
+        if (key == "opacity") o[key] = std::clamp(value.toDouble(), 0.0, 1.0);
+        else if (key == "scale") o[key] = std::clamp(value.toDouble(), 0.02, 8.0);
+        else if (key == "x" || key == "y") o[key] = int(std::lround(value.toDouble()));
+        else if (key == "visible" || key == "above") o[key] = value.toBool();
+        else if (key == "name") o[key] = value.toString();
+        else return;
+        refs[i] = o;
+        m_json["references"] = refs;
+        m_dirtyProject = true;
+        setStatus("saving");
+        m_timer.start();
+        emit referencesChanged();
+        return;
+    }
+}
+
+void Project::deleteReference(const QString &id) {
+    QJsonArray refs = m_json.value("references").toArray(), keep;
+    QString file;
+    for (const QJsonValue &v : refs) {
+        if (v.toObject()["id"].toString() == id) file = v.toObject()["file"].toString();
+        else keep.append(v);
+    }
+    if (file.isEmpty()) return;
+    m_json["references"] = keep;
+    m_refImages.remove(id);
+    QFile::remove(m_path + "/referencias/" + file);
+    m_dirtyProject = true;
+    setStatus("saving");
+    m_timer.start();
+    emit referencesChanged();
 }
 
 // ───────── árvore ─────────

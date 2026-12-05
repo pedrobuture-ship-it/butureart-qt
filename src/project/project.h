@@ -3,6 +3,8 @@
 #include <QDir>
 #include <QJsonObject>
 #include <QMap>
+#include <QHash>
+#include <QImage>
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
@@ -33,6 +35,7 @@ class Project : public QObject {
     Q_PROPERTY(QVariantList tree READ tree NOTIFY changed)
     Q_PROPERTY(QVariantList recent READ recent NOTIFY recentChanged)
     Q_PROPERTY(QString projectsDir READ projectsDir CONSTANT)
+    Q_PROPERTY(QVariantList references READ references NOTIFY referencesChanged)
 
 public:
     explicit Project(QObject *parent = nullptr);
@@ -46,6 +49,12 @@ public:
     // Árvore para o navegador: personagens › animações, mapas, tilesets.
     QVariantList tree() const;
     QVariantList recent() const;
+    // Referências: imagens de guia (não entram nos quadros) em referencias/, descritas em project.json.
+    QVariantList references() const;
+    Q_INVOKABLE QString importReference(const QString &path, int fitW, int fitH);
+    Q_INVOKABLE void updateReference(const QString &id, const QString &key, const QVariant &value);
+    Q_INVOKABLE void deleteReference(const QString &id);
+    QImage referenceImage(const QString &id);   // carregada sob demanda do disco
     QString projectsDir() const;
 
     Q_INVOKABLE bool openProject(const QString &path);
@@ -79,6 +88,7 @@ signals:
     void changed();
     void saveChanged();
     void recentChanged();
+    void referencesChanged();
     void toast(const QString &text);
     void closing();   // antes de descartar os documentos
 
@@ -103,5 +113,6 @@ private:
     QTimer m_timer;
     QString m_status = "idle", m_error;
     qint64 m_lastBackup = 0;
+    QHash<QString, QImage> m_refImages;
     bool m_savingNow = false;
 };

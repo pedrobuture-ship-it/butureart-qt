@@ -88,6 +88,7 @@ void PaintCanvas::setEditor(Editor *e) {
         connect(m_editor, &Editor::brushChanged, this, &PaintCanvas::hoverChanged);
         connect(m_editor, &Editor::onionChanged, this, [this] { buildOnion(); recompose(QRect()); });
         connect(m_editor, &Editor::layersChanged, this, [this] { buildOnion(); recompose(QRect()); });
+        if (m_editor->project()) connect(m_editor->project(), &Project::referencesChanged, this, [this] { recompose(QRect()); });
         connect(m_editor, &Editor::playingChanged, this, [this] { buildOnion(); recompose(QRect()); });
     }
     rebuild();
@@ -162,11 +163,31 @@ void PaintCanvas::blendDisplay(const QRect &rect) {
     const QRect r = rect.isEmpty() ? QRect(QPoint(0, 0), m_comp.size()) : rect.intersected(m_comp.rect());
     QPainter p(&m_comp);
     p.setCompositionMode(QPainter::CompositionMode_Source);
-    if (!m_onionImg.isNull()) {
-        p.drawImage(r.topLeft(), m_onionImg, r);
-        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-    }
+    p.fillRect(r, Qt::transparent);
+    p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    p.setClipRect(r);
+    drawRefs(p, false);   // referências por baixo
+    if (!m_onionImg.isNull()) p.drawImage(r.topLeft(), m_onionImg, r);
     p.drawImage(r.topLeft(), m_frameImg, r);
+    drawRefs(p, true);    // e por cima
+}
+
+// Imagens de referência (guia): não entram no quadro, só na tela.
+void PaintCanvas::drawRefs(QPainter &p, bool above) {
+    Project *pr = m_editor ? m_editor->project() : nullptr;
+    if (!pr) return;
+    p.save();
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    for (const QVariant &v : pr->references()) {
+        const QVariantMap r = v.toMap();
+        if (!r.value("visible", true).toBool() || r.value("above").toBool() != above) continue;
+        const QImage img = pr->referenceImage(r.value("id").toString());
+        if (img.isNull()) continue;
+        const double s = r.value("scale", 1).toDouble();
+        p.setOpacity(r.value("opacity", 0.5).toDouble());
+        p.drawImage(QRectF(r.value("x").toDouble(), r.value("y").toDouble(), img.width() * s, img.height() * s), img);
+    }
+    p.restore();
 }
 
 void PaintCanvas::composeLive(int frame, const QRect &r) {

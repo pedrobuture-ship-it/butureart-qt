@@ -30,6 +30,7 @@ class Editor : public QObject {
     Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged)
     Q_PROPERTY(QStringList swatches READ swatches NOTIFY swatchesChanged)
     Q_PROPERTY(int fillGap READ fillGap WRITE setFillGap NOTIFY brushChanged)
+    Q_PROPERTY(bool fillAll READ fillAll WRITE setFillAll NOTIFY brushChanged)
     Q_PROPERTY(QString smoothMode READ smoothMode WRITE setSmoothMode NOTIFY smoothChanged)
     Q_PROPERTY(double smoothDistance READ smoothDistance WRITE setSmoothDistance NOTIFY smoothChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
@@ -90,6 +91,8 @@ public:
     void setColor(const QColor &c);
     QStringList swatches() const { return m_swatches; }
     int fillGap() const { return m_fillGap; }
+    bool fillAll() const { return m_fillAll; }
+    void setFillAll(bool v) { if (v != m_fillAll) { m_fillAll = v; emit brushChanged(); } }
     QString smoothMode() const { return m_smooth.mode; }
     void setSmoothMode(const QString &m);
     double smoothDistance() const { return m_smooth.distance; }
@@ -216,6 +219,7 @@ public:
 
     // ferramentas que agem num ponto do documento
     Q_INVOKABLE void fillAt(double x, double y);
+    Q_INVOKABLE void fillAllFramesAt(double x, double y);
     Q_INVOKABLE bool pickAt(double x, double y);
 
     void setDoc(AnimDoc *doc, bool owned);
@@ -261,6 +265,7 @@ private:
     QString m_tool = "brush";
     int m_fillGap = 3;
     bool m_focus = false;
+    bool m_fillAll = false;
     QString m_boxKind = "hit";
     int m_selBox = -1;
     QVector<BoxDef> m_boxBefore;

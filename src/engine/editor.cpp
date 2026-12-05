@@ -609,11 +609,10 @@ void Editor::stop() {
 
 // ───────── ferramentas num ponto ─────────
 
-void Editor::fillAt(double x, double y) {
-    if (!m_doc) return;
-    const LayerDef *l = currentLayer();
-    if (!l || !paintable(*l)) { emit message("A camada está travada ou escondida"); return; }
-    const int w = m_doc->width(), h = m_doc->height();
+// Pinta a região fechada que contém (x, y) neste quadro; devolve o retângulo alterado (vazio = nada a pintar).
+// As camadas "parede do balde" (ou a própria, se não houver) fecham a região.
+static QRect fillOneFrame(AnimDoc *doc, int frame, const LayerDef &target, double x, double y, int gap, const QColor &color) {
+    const int w = doc->width(), h = doc->height();
     QVector<uchar> alpha(w * h, 0);
     bool any = false;
     auto addAlpha = [&](const QImage *img) {
@@ -624,23 +623,34 @@ void Editor::fillAt(double x, double y) {
             for (int xx = 0; xx < w; ++xx) alpha[yy * w + xx] = std::max<uchar>(alpha[yy * w + xx], qAlpha(row[xx]));
         }
     };
-    for (const LayerDef &d : m_doc->layers)
-        if (d.fillRef) addAlpha(m_doc->cel(m_frame, d.id));
-    if (!any) addAlpha(m_doc->cel(m_frame, l->id));
-    const FillResult r = fillRegion(alpha, w, h, int(x), int(y), m_fillGap);
-    if (r.bbox.isEmpty()) return;
-    QImage &cel = m_doc->ensureCel(m_frame, l->id);
-    const QImage beforePatch = cel.copy(r.bbox);
-    const QRgb px = qPremultiply(m_color.rgba() | 0xff000000);
+    for (const LayerDef &d : doc->layers)
+        if (d.fillRef) addAlpha(doc->cel(frame, d.id));
+    if (!any) addAlpha(doc->cel(frame, target.id));
+    const FillResult r = fillRegion(alpha, w, h, int(x), int(y), gap);
+    if (r.bbox.isEmpty()) return {};
+    QImage &cel = doc->ensureCel(frame, target.id);
+    const QRgb px = qPremultiply(color.rgba() | 0xff000000);
     for (int yy = r.bbox.top(); yy <= r.bbox.bottom(); ++yy) {
         QRgb *row = reinterpret_cast<QRgb *>(cel.scanLine(yy));
         for (int xx = r.bbox.left(); xx <= r.bbox.right(); ++xx)
             if (r.mask[yy * w + xx]) row[xx] = px;
     }
-    const QImage afterPatch = cel.copy(r.bbox);
+    return r.bbox;
+}
+
+void Editor::fillAt(double x, double y) {
+    if (!m_doc) return;
+    const LayerDef *l = currentLayer();
+    if (!l || !paintable(*l)) { emit message("A camada está travada ou escondida"); return; }
+    if (m_fillAll) { fillAllFramesAt(x, y); return; }
+    QImage &cel0 = m_doc->ensureCel(m_frame, l->id);
+    const QImage whole = cel0;   // cópia (compartilhada) para o desfazer
+    const QRect rect = fillOneFrame(m_doc, m_frame, *l, x, y, m_fillGap, m_color);
+    if (rect.isEmpty()) return;
+    const QImage beforePatch = whole.copy(rect);
+    const QImage afterPatch = m_doc->ensureCel(m_frame, l->id).copy(rect);
     AnimDoc *d = m_doc;
     const QString uid = d->frames[m_frame].uid, layer = l->id;
-    const QRect rect = r.bbox;
     Command c;
     c.label = "Balde de tinta";
     c.bytes = beforePatch.sizeInBytes() * 2;
@@ -661,6 +671,27 @@ void Editor::fillAt(double x, double y) {
     d->history.push(std::move(c));
     d->notifyPainted(m_frame, rect);
     d->notifyEdited(m_frame);
+}
+
+// Pinta o mesmo ponto em todos os quadros (cada um com a própria linha como parede): colorir uma animação inteira de uma vez.
+void Editor::fillAllFramesAt(double x, double y) {
+    if (!m_doc) return;
+    const LayerDef *l = currentLayer();
+    if (!l || !paintable(*l)) { emit message("A camada está travada ou escondida"); return; }
+    const LayerDef target = *l;
+    int painted = 0;
+    snapshot("Balde em todos os quadros", [&] {
+        for (int i = 0; i < m_doc->frames.size(); ++i) {
+            if (m_doc->frames[i].hidden.contains(target.id)) continue;
+            // o quadro precisa ter a linha no ponto livre: se o ponto cai sobre a própria parede, não pinta
+            const QRect r = fillOneFrame(m_doc, i, target, x, y, m_fillGap, m_color);
+            if (r.isEmpty()) continue;
+            ++painted;
+            ++m_doc->frames[i].rev;
+            m_doc->markDirty(i);
+        }
+    });
+    if (!painted) emit message("Nada para pintar nesse ponto");
 }
 
 bool Editor::pickAt(double x, double y) {

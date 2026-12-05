@@ -28,6 +28,7 @@
 #include "engine/animdoc.h"
 #include "items/framethumbs.h"
 #include "skin.h"
+#include "input/filepicker.h"
 #include "items/animpreview.h"
 #include "project/exportcontroller.h"
 #include "project/exporter.h"
@@ -212,6 +213,7 @@ struct Rig {
     Project project;
     Editor editor;
     ExportController exporter{&project};
+    FilePicker picker;
     QQmlApplicationEngine engine;
     QStringList warnings;
     QQuickWindow *window = nullptr;
@@ -237,6 +239,7 @@ struct Rig {
         engine.rootContext()->setContextProperty("editor", &editor);
         engine.rootContext()->setContextProperty("project", &project);
         engine.rootContext()->setContextProperty("exporter", &exporter);
+        engine.rootContext()->setContextProperty("picker", &picker);
         engine.rootContext()->setContextProperty("ui", &skin);
         engine.addImageProvider("frame", new FrameThumbs(&editor));
         engine.load(QUrl("qrc:/Main.qml"));
@@ -779,6 +782,84 @@ private slots:
         QVERIFY(fr[0].toObject().contains("boxes"));
         QCOMPARE(fr[0].toObject()["boxes"].toArray().size(), 2);
         QVERIFY(r.warnings.isEmpty());
+    }
+
+    void bucketFillsEveryFrameWithItsOwnLine() {
+        Rig r;
+        AnimDoc *d = r.editor.doc();
+        r.editor.addFrame(-1, -1);
+        r.editor.addFrame(-1, -1);
+        // um quadrado fechado de linha em cada quadro, em lugares diferentes mas ambos contendo o ponto (300, 300)
+        for (int i = 0; i < 3; ++i) {
+            QImage &im = d->ensureCel(i, "linha");
+            QPainter p(&im);
+            p.setPen(QPen(Qt::black, 6));
+            p.drawRect(QRect(200 + i * 20, 200 + i * 10, 300, 280));
+        }
+        r.editor.setLayerId("cor");
+        r.editor.setColor(Qt::red);
+        r.editor.setFillAll(true);
+        r.editor.setFrame(1);
+        r.editor.fillAt(300, 300);
+        for (int i = 0; i < 3; ++i) {
+            QVERIFY2(d->cel(i, "cor") && qAlpha(d->cel(i, "cor")->pixel(300, 300)) > 250, qPrintable(QString::number(i)));
+            QCOMPARE(qAlpha(d->cel(i, "cor")->pixel(50, 50)), 0);   // fora da linha nada é pintado
+        }
+        r.editor.undo();   // um desfazer desfaz todos
+        for (int i = 0; i < 3; ++i) QVERIFY(!d->cel(i, "cor") || qAlpha(d->cel(i, "cor")->pixel(300, 300)) == 0);
+        // só o quadro atual quando desligado
+        r.editor.setFillAll(false);
+        r.editor.fillAt(300, 300);
+        QVERIFY(qAlpha(d->cel(1, "cor")->pixel(300, 300)) > 250);
+        QVERIFY(!d->cel(0, "cor") || qAlpha(d->cel(0, "cor")->pixel(300, 300)) == 0);
+        r.editor.undo();
+        QVERIFY(qAlpha(d->cel(1, "cor")->pixel(300, 300)) == 0);
+    }
+
+    void referencesImportEditPersistAndDelete() {
+        QTemporaryDir dir;
+        qputenv("BUTUREART_HOME", dir.path().toUtf8());
+        const QString src = dir.path() + "/foto de teste.jpg";
+        {
+            QImage img(400, 200, QImage::Format_RGB32);
+            img.fill(Qt::red);
+            QVERIFY(img.save(src));
+        }
+        QString path, id;
+        {
+            Project p;
+            QVERIFY(p.createProject("Refs", 1000, 1000));
+            path = p.path();
+            QSignalSpy spy(&p, &Project::referencesChanged);
+            id = p.importReference(src, 1000, 1000);
+            QVERIFY(!id.isEmpty());
+            QCOMPARE(spy.count(), 1);
+            QVERIFY(QFile::exists(path + "/referencias/" + id + ".png"));
+            QVariantMap r = p.references()[0].toMap();
+            QCOMPARE(r["name"].toString(), QString("foto de teste"));
+            QVERIFY(qAbs(r["scale"].toDouble() - 1.0) < 1e-6);            // 400x200 cabe em 1000x1000
+            QCOMPARE(r["x"].toInt(), 300);                                  // centralizada
+            QCOMPARE(r["y"].toInt(), 400);
+            QVERIFY(!r["above"].toBool() && r["visible"].toBool());
+            p.updateReference(id, "opacity", 2.0);                          // limitada
+            p.updateReference(id, "scale", 0.5);
+            p.updateReference(id, "above", true);
+            p.updateReference(id, "x", 12.4);
+            p.updateReference(id, "inventado", 1);                          // chave desconhecida é ignorada
+            r = p.references()[0].toMap();
+            QVERIFY(r["opacity"].toDouble() <= 1.0 && qAbs(r["scale"].toDouble() - 0.5) < 1e-6 && r["above"].toBool() && r["x"].toInt() == 12);
+            QVERIFY(!p.referenceImage(id).isNull());
+            QCOMPARE(p.importReference(dir.path() + "/nao-existe.png", 1000, 1000), QString());
+            p.saveNow();
+        }
+        Project q;
+        QVERIFY(q.openProject(path));
+        QCOMPARE(q.references().size(), 1);
+        QCOMPARE(q.referenceImage(id).size(), QSize(400, 200));
+        QCOMPARE(q.references()[0].toMap()["x"].toInt(), 12);
+        q.deleteReference(id);
+        QVERIFY(q.references().isEmpty());
+        QVERIFY(!QFile::exists(path + "/referencias/" + id + ".png"));
     }
 
     void stampsFollowPressure() {

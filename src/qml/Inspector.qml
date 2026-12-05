@@ -80,6 +80,8 @@ Rectangle {
                     FieldRow { visible: (editor.tool === "brush" || editor.tool === "eraser") && (editor.smoothMode === "weighted" || editor.smoothMode === "stabilizer"); label: qsTr("Alcance")
                         Slide { Layout.fillWidth: true; from: 3; to: 150; value: editor.smoothDistance; onMoved: (v) => editor.smoothDistance = Math.round(v) }
                         Text { text: Math.round(editor.smoothDistance); color: c.textDim; font.pixelSize: 12; Layout.preferredWidth: 42; horizontalAlignment: Text.AlignRight } }
+                    FieldRow { visible: editor.tool === "fill"; label: qsTr("Quadros")
+                        Check { checked: editor.fillAll; text: qsTr("pintar em todos os quadros"); onToggled: (v) => editor.fillAll = v } }
                     FieldRow { visible: editor.tool === "fill"; label: qsTr("Fechar falhas")
                         Slide { Layout.fillWidth: true; from: 0; to: 12; step: 1; value: editor.fillGap; onMoved: (v) => editor.fillGap = v }
                         Text { text: editor.fillGap + " px"; color: c.textDim; font.pixelSize: 12; Layout.preferredWidth: 42; horizontalAlignment: Text.AlignRight } }
@@ -153,6 +155,38 @@ Rectangle {
                     }
                     Text { visible: editor.boxes.length === 0; Layout.fillWidth: true; Layout.leftMargin: 12; Layout.rightMargin: 12; wrapMode: Text.WordWrap
                            text: qsTr("Sem caixas neste quadro. Escolha a ferramenta Caixas (X) e arraste no desenho."); color: c.textFaint; font.pixelSize: 12 }
+                    Rectangle { Layout.fillWidth: true; Layout.topMargin: 6; Layout.preferredHeight: 1; color: c.border }
+                    SectionHeader {
+                        text: qsTr("Referências"); Layout.fillWidth: true
+                        Btn { icon: "Plus"; small: true; dim: true; tip: qsTr("Importar imagem de referência"); onClicked: app.pickFiles(qsTr("Importar referência"), app.imageFilters, true, false, (p) => app.importReferences(p)) }
+                    }
+                    Text { visible: project.references.length === 0; Layout.fillWidth: true; Layout.leftMargin: 12; Layout.rightMargin: 12; wrapMode: Text.WordWrap
+                           text: qsTr("Importe uma foto ou desenho para usar de guia (ou arraste o arquivo para a tela). Ela fica atrás do desenho e não entra nos quadros."); color: c.textFaint; font.pixelSize: 12 }
+                    Repeater {
+                        model: project.references
+                        delegate: ColumnLayout {
+                            id: rf
+                            required property var modelData
+                            Layout.fillWidth: true; spacing: 3
+                            RowLayout {
+                                Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8
+                                Btn { icon: modelData.visible ? "Eye" : "EyeOff"; small: true; dim: true; opacity: modelData.visible ? 1 : 0.4; onClicked: project.updateReference(modelData.id, "visible", !modelData.visible) }
+                                Text { Layout.fillWidth: true; text: modelData.name; color: c.text; font.pixelSize: 13; elide: Text.ElideRight }
+                                Btn { icon: "Trash2"; small: true; dim: true; tip: qsTr("Remover referência"); onClicked: project.deleteReference(modelData.id) }
+                            }
+                            FieldRow { label: qsTr("Opacidade")
+                                Slide { Layout.fillWidth: true; from: 0.05; to: 1; value: modelData.opacity; onMoved: (v) => project.updateReference(modelData.id, "opacity", v) }
+                                Text { text: Math.round(modelData.opacity * 100) + "%"; color: c.textDim; font.pixelSize: 12; Layout.preferredWidth: 42; horizontalAlignment: Text.AlignRight } }
+                            FieldRow { label: qsTr("Tamanho")
+                                Slide { Layout.fillWidth: true; from: 0.05; to: 3; value: modelData.scale; onMoved: (v) => project.updateReference(modelData.id, "scale", v) }
+                                Text { text: Math.round(modelData.scale * 100) + "%"; color: c.textDim; font.pixelSize: 12; Layout.preferredWidth: 42; horizontalAlignment: Text.AlignRight } }
+                            FieldRow { label: qsTr("Posição")
+                                Pill { Layout.preferredWidth: 56; text: String(modelData.x); onAccepted: project.updateReference(modelData.id, "x", parseInt(text) || 0) }
+                                Pill { Layout.preferredWidth: 56; text: String(modelData.y); onAccepted: project.updateReference(modelData.id, "y", parseInt(text) || 0) } }
+                            FieldRow { label: qsTr("Por cima")
+                                Check { checked: modelData.above; text: qsTr("desenhar sobre o desenho"); onToggled: (v) => project.updateReference(modelData.id, "above", v) } }
+                        }
+                    }
                 }
             }
         }
