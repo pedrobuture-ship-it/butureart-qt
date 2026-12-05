@@ -58,7 +58,7 @@ Popup {
                     visible: !modelData.sep && !modelData.header
                     anchors { left: parent.left; leftMargin: 9; verticalCenter: parent.verticalCenter }
                     spacing: 8
-                    readonly property color fg: modelData.disabled ? c.textFaint : ma.containsMouse ? "#ffffff" : modelData.danger ? c.danger : c.text
+                    readonly property color fg: modelData.disabled ? c.textFaint : ma.containsMouse ? c.onAccent : modelData.danger ? c.danger : c.text
                     Item {
                         width: 14; height: 14; anchors.verticalCenter: parent.verticalCenter
                         Icon { anchors.centerIn: parent; visible: !!modelData.icon; name: modelData.icon || ""; size: 14; color: lay.fg }

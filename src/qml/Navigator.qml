@@ -78,8 +78,8 @@ Rectangle {
                     anchors { fill: parent; leftMargin: 10 + (row.isChar || root.pane !== "project" ? 0 : 16); rightMargin: 10 }
                     spacing: 5
                     Icon { visible: row.isChar && root.pane === "project"; name: root.collapsed[modelData.id] ? "ChevronRight" : "ChevronDown"; size: 12; color: c.textFaint }
-                    Icon { name: row.isChar ? "FolderOpen" : "Film"; size: 14; color: row.current ? "#fff" : c.textDim }
-                    Text { Layout.fillWidth: true; text: modelData.name; color: row.current ? "#fff" : c.text; font.pixelSize: 13; elide: Text.ElideRight }
+                    Icon { name: row.isChar ? "FolderOpen" : "Film"; size: 14; color: row.current ? c.onAccent : c.textDim }
+                    Text { Layout.fillWidth: true; text: modelData.name; color: row.current ? c.onAccent : c.text; font.pixelSize: 13; elide: Text.ElideRight }
                     Text { visible: row.isChar; text: String(modelData.count !== undefined ? modelData.count : ""); color: c.textFaint; font.pixelSize: 11 }
                 }
                 MouseArea {

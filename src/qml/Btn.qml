@@ -23,7 +23,7 @@ Item {
     implicitWidth: Math.max(implicitHeight, row.implicitWidth + (text ? 14 : 0))
     opacity: enabled ? 1 : 0.38
 
-    readonly property color fg: primary ? "#ffffff" : on ? c.accent : danger ? c.danger : dim ? c.textDim : c.text
+    readonly property color fg: primary ? c.onAccent : on ? c.accent : danger ? c.danger : dim ? c.textDim : c.text
 
     Rectangle {
         anchors.fill: parent

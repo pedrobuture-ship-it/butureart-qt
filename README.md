@@ -1,6 +1,24 @@
-# ButureArt (nativo)
+<p align="center"><img src="docs/logo.png" width="140" alt="ButureArt: um tatu-bola"></p>
 
-Port do ButureArt para **Qt 6 Quick/QML + C++**. Mesmo visual (estilo Xcode), mesmos atalhos e **o mesmo formato de projeto** (`~/ButureArt/*.butureart`, ver `src/FORMATO.md`). O motivo do port: a pressão da caneta (Wacom One CTL-672) chega pelo protocolo de tablet do Wayland direto num `QTabletEvent`, sem a camada WebKitGTK.
+<h1 align="center">ButureArt</h1>
+
+<p align="center">Estúdio 2D para personagens, animação quadro a quadro e mapas, feito para mesa digitalizadora no Linux.<br>
+Qt 6 Quick/QML + C++, pressão da caneta direto do Wayland.</p>
+
+<p align="center"><img src="docs/img/editor.png" alt="Editor: camadas, linha do tempo e papel vegetal com o tatu rolando"></p>
+
+Port do ButureArt para **Qt 6 Quick/QML + C++**. Mesmo visual (estilo Xcode), mesmos atalhos e **o mesmo formato de projeto** (`~/ButureArt/*.butureart`, ver `src/FORMATO.md`). O motivo do port: a pressão da caneta (Wacom One CTL-672) chega pelo protocolo de tablet do Wayland direto num `QTabletEvent`, sem a camada WebKitGTK. A cor padrão é um amarelo fosco; o tatu-bola é o mascote.
+
+## Em destaque
+
+**Camadas que você escolhe onde aparecem.** Cada camada tem olhos separados para a tela, o papel vegetal, a prévia e a exportação, mais solo, grupos, vistas salvas e esconder a camada só em alguns quadros. Cada quadro também tem um olho na linha do tempo para sair do papel vegetal dos outros.
+
+**Pincel e exportação.** O pincel tem pressão com curva ajustável, quatro modos de suavização e botões laterais remapeáveis. Exporta spritesheet com JSON no estilo Aseprite, `SpriteFrames.tres` do Godot, sequência PNG, GIF, APNG, WebP, MP4 e WebM, inclusive pela linha de comando.
+
+<p align="center">
+  <img src="docs/img/pincel.png" width="49%" alt="Painel do pincel">
+  <img src="docs/img/exportar.png" width="49%" alt="Janela de exportação">
+</p>
 
 ## Usar
     bin/build && bin/test
@@ -20,3 +38,6 @@ Mapas e tilesets, ferramentas de rig (warp, laço, ossos), biblioteca. Veja `ROA
 
 ## Testes
 `bin/test` (QtTest offscreen, inclui a janela real e o projeto antigo). `tools/test-real.sh` pilota o app real no Wayland com uma caneta virtual (uinput) e analisa o log de pressão. `BUTUREART_SHOTS=<pasta> ./build/butureart_tests screenshots` gera capturas dos painéis.
+
+## Licença
+MIT. Os ícones são do [Lucide](https://lucide.dev) (ISC).

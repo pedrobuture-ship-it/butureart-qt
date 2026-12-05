@@ -28,6 +28,7 @@ target_link_libraries(butureart PRIVATE butureart_core)
 enable_testing()
 add_executable(butureart_tests tests/butureart_tests.cpp src/resources.qrc)
 target_link_libraries(butureart_tests PRIVATE butureart_core Qt6::Test)
+target_compile_definitions(butureart_tests PRIVATE BUTUREART_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME butureart_tests COMMAND butureart_tests)
 set_tests_properties(butureart_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 

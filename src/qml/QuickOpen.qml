@@ -52,8 +52,8 @@ Popup {
                 color: index === list.currentIndex ? c.accent : "transparent"
                 Row {
                     anchors { fill: parent; leftMargin: 10 } spacing: 8
-                    Icon { anchors.verticalCenter: parent.verticalCenter; name: "Film"; size: 15; color: index === list.currentIndex ? "#fff" : c.textDim }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.name; color: index === list.currentIndex ? "#fff" : c.text; font.pixelSize: 13 }
+                    Icon { anchors.verticalCenter: parent.verticalCenter; name: "Film"; size: 15; color: index === list.currentIndex ? c.onAccent : c.textDim }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.name; color: index === list.currentIndex ? c.onAccent : c.text; font.pixelSize: 13 }
                     Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.charName; color: index === list.currentIndex ? "#ccffffff" : c.textFaint; font.pixelSize: 12 }
                 }
                 MouseArea { anchors.fill: parent; hoverEnabled: true; onEntered: list.currentIndex = index; onClicked: pop.accept() }

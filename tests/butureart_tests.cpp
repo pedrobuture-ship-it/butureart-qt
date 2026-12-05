@@ -1207,6 +1207,50 @@ private slots:
         p.closeProject();
     }
 
+    void readmeShots() {
+        // Só com BUTUREART_SHOTS=<pasta>: capturas do README, com o tatu rolando (docs/art/tatu.png) como animação de exemplo.
+        const QString out = qEnvironmentVariable("BUTUREART_SHOTS");
+        const QString art = QString(BUTUREART_SOURCE_DIR) + "/docs/art/tatu.png";
+        if (out.isEmpty() || !QFile::exists(art)) QSKIP("defina BUTUREART_SHOTS (e tenha docs/art/tatu.png)");
+        QDir().mkpath(out);
+        Rig r;
+        QVERIFY(r.ready());
+        r.window->resize(1280, 800);
+        r.project.renameCharacter("heroi", "Tatu");
+        r.project.renameAnimation("heroi", "idle", "Rolando");
+        const QImage tatu(art);
+        AnimDoc *d = r.editor.doc();
+        for (int i = 0; i < 6; ++i) {
+            if (i > 0) r.editor.addFrame(-1, -1);
+            QImage &cel = d->ensureCel(i, "linha");
+            cel.fill(Qt::transparent);
+            QPainter p(&cel);
+            p.setRenderHint(QPainter::SmoothPixmapTransform);
+            const double cx = 170 + i * 150, cy = 540, size = 360;
+            p.translate(cx, cy);
+            p.rotate(i * 55);
+            p.drawImage(QRectF(-size * 0.516, -size * 0.5, size, size), tatu);   // o centro da bola está em (264,256) de 512
+            d->notifyPainted(i, QRect());
+            d->notifyEdited(i);
+        }
+        r.editor.setFrame(2);
+        r.editor.setHold(2, 2);
+        r.editor.setLayerId("linha");
+        r.editor.setTool("brush");
+        QTest::qWait(400);
+        auto *insp = findItem(r.window->contentItem(), "inspector");
+        QVERIFY(insp);
+        insp->setProperty("pane", "layers");
+        QTest::qWait(300);
+        r.window->grabWindow().save(out + "/editor.png");
+        insp->setProperty("pane", "tool");
+        QTest::qWait(300);
+        r.window->grabWindow().save(out + "/pincel.png");
+        QMetaObject::invokeMethod(r.window, "openExport");
+        QTest::qWait(400);
+        r.window->grabWindow().save(out + "/exportar.png");
+    }
+
     void screenshots() {
         // Só com BUTUREART_SHOTS=<pasta>: grava imagens da janela em cada painel, para olhar o visual.
         const QString out = qEnvironmentVariable("BUTUREART_SHOTS");
