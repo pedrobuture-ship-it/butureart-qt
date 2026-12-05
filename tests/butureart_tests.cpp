@@ -1102,6 +1102,42 @@ private slots:
         QCOMPARE(cv->cursor().shape(), Qt::CrossCursor);
     }
 
+    void pastedPicturesLiveInTheFrame() {
+        Rig r;
+        QVERIFY(r.ready());
+        AnimDoc *d = r.editor.doc();
+        r.editor.addFrame(-1, -1);
+        r.editor.setFrame(0);
+        QImage shot(2000, 1000, QImage::Format_RGB32);   // maior que o canvas: precisa caber
+        shot.fill(Qt::green);
+        QGuiApplication::clipboard()->setImage(shot);
+        QVERIFY(r.editor.pasteFromClipboard());
+        QVERIFY(r.editor.selecting());
+        QVERIFY(r.editor.selTransform().m11() < 0.5 + 1e-6);   // 2000 -> 921 px (90% de 1024)
+        QCOMPARE(r.editor.selFrame(), 0);
+        r.editor.commitSelection();
+        // virou desenho do quadro 1 (e só dele): cel preenchido, centralizado
+        QVERIFY(qAlpha(d->cel(0, "linha")->pixel(512, 512)) > 250);
+        QCOMPARE(qAlpha(d->cel(0, "linha")->pixel(5, 5)), 0);
+        QVERIFY(!d->cel(1, "linha") || qAlpha(d->cel(1, "linha")->pixel(512, 512)) == 0);
+        // sai no papel vegetal do quadro 2, e o olho do quadro 1 tira
+        QImage on(d->size(), QImage::Format_ARGB32_Premultiplied);
+        composeFrame(*d, 0, QRect(), on, {ComposeOpts::Onion});
+        QVERIFY(qAlpha(on.pixel(512, 512)) > 250);
+        // um desfazer tira a imagem
+        r.editor.undo();
+        QCOMPARE(qAlpha(d->cel(0, "linha")->pixel(512, 512)), 0);
+        // sem imagem na área de transferência avisa
+        QGuiApplication::clipboard()->clear();
+        QSignalSpy msg(&r.editor, &Editor::message);
+        QVERIFY(!r.editor.pasteFromClipboard());
+        QCOMPARE(msg.count(), 1);
+        // camada travada não recebe
+        r.editor.setLayerProp("linha", "locked", true);
+        QGuiApplication::clipboard()->setImage(shot);
+        QVERIFY(!r.editor.pasteFromClipboard());
+    }
+
     void stampsFollowPressure() {
         const BrushDef ink = defaultBrushes()[1];
         QVERIFY(dynamics(ink, 1).radius > dynamics(ink, 0.1).radius * 3);

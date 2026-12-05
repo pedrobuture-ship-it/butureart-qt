@@ -1,6 +1,10 @@
 #include "engine/editor.h"
 
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QMimeData>
 #include <QPainter>
+#include <QUrl>
 #include <QSettings>
 #include <algorithm>
 
@@ -1261,3 +1265,45 @@ void Editor::dragSel(double x, double y) {
 }
 
 void Editor::endSelDrag() { m_selKind = 0; }
+
+bool Editor::pasteFromClipboard() {
+    const QMimeData *md = QGuiApplication::clipboard()->mimeData();
+    QImage img;
+    if (md && md->hasImage()) img = qvariant_cast<QImage>(md->imageData());
+    if (img.isNull() && md && md->hasUrls())
+        for (const QUrl &u : md->urls())
+            if (u.isLocalFile() && !QImage(u.toLocalFile()).isNull()) return pasteImageFile(u.toLocalFile());
+    if (img.isNull()) { emit message("A área de transferência não tem imagem"); return false; }
+    return pasteImage(img);
+}
+
+bool Editor::pasteImageFile(const QString &pathOrUrl) {
+    const QString path = pathOrUrl.startsWith("file:") ? QUrl(pathOrUrl).toLocalFile() : pathOrUrl;
+    QImage img(path);
+    if (img.isNull()) { emit message("Não foi possível ler a imagem"); return false; }
+    return pasteImage(img);
+}
+
+bool Editor::pasteImage(QImage img) {
+    if (!m_doc || m_frame >= m_doc->frames.size() || img.isNull()) return false;
+    commitSelection();
+    const LayerDef *l = currentLayer();
+    if (!l || !paintable(*l)) { emit message("A camada está travada ou escondida"); return false; }
+    img = img.convertedTo(QImage::Format_ARGB32_Premultiplied);
+    QImage &cel = m_doc->ensureCel(m_frame, l->id);
+    m_selCelBefore = cel;
+    m_selImg = img;
+    // cabe em 90% do canvas (nunca amplia) e fica centralizado
+    const double s = std::min({1.0, m_doc->width() * 0.9 / img.width(), m_doc->height() * 0.9 / img.height()});
+    m_selSrc = QRect();
+    m_selXf0 = QTransform::fromTranslate(0, 0);
+    m_selXf = QTransform();
+    m_selXf.translate(std::round((m_doc->width() - img.width() * s) / 2), std::round((m_doc->height() - img.height() * s) / 2));
+    m_selXf.scale(s, s);
+    m_selUid = m_doc->frames[m_frame].uid;
+    m_selLayer = l->id;
+    m_selActive = true;
+    m_selDiscard = false;
+    selChanged(QRect());
+    return true;
+}

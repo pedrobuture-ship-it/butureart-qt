@@ -197,9 +197,9 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+A"; enabled: editor.hasDoc && editor.tool === "select" && !win.typing; onActivated: editor.selectAll() }
     Shortcut { sequence: "F"; enabled: editor.hasDoc && !win.typing; onActivated: editor.tool = "ref" }
     Shortcut { sequence: "Delete"; enabled: editor.tool === "ref" && project.selectedRef !== "" && !win.typing; onActivated: project.deleteReference(project.selectedRef) }
-    // Ctrl+V: cola um print ou foto copiada como referência
+    // Ctrl+V: cola um print ou foto copiada dentro do quadro atual, como seleção que dá para mover e redimensionar
     Shortcut { sequence: "Ctrl+V"; enabled: editor.hasDoc && !win.typing
-               onActivated: { if (project.pasteReference(editor.docWidth || 1024, editor.docHeight || 1024)) { editor.tool = "ref"; toast(qsTr("Imagem colada como referência.")) } } }
+               onActivated: { if (editor.pasteFromClipboard()) { editor.tool = "select"; toast(qsTr("Imagem colada no quadro. Arraste para mover, puxe os cantos e Enter aplica.")) } } }
     Shortcut { sequence: "X"; enabled: !win.typing; onActivated: editor.tool = "box" }
     Shortcut { sequence: "B"; enabled: !win.typing; onActivated: editor.tool = "brush" }
     Shortcut { sequence: "E"; enabled: !win.typing; onActivated: editor.tool = "eraser" }

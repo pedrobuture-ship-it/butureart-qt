@@ -179,6 +179,11 @@ public:
     int selFrame() const { return m_selActive && m_doc ? m_doc->frameIndex(m_selUid) : -1; }
     Q_INVOKABLE bool selectRect(double x, double y, double w, double h);   // levanta o conteúdo do retângulo (encolhido ao que tem tinta)
     Q_INVOKABLE bool selectAll();
+    // Cola uma foto ou print NO QUADRO atual (camada atual) como seleção flutuante: já vem encaixada no canvas, dá para mover e
+    // puxar os cantos, e depois é desenho como qualquer outro (aparece no papel vegetal, some pelo olho do quadro, sai na exportação).
+    Q_INVOKABLE bool pasteFromClipboard();
+    Q_INVOKABLE bool pasteImageFile(const QString &pathOrUrl);
+    bool pasteImage(QImage img);
     Q_INVOKABLE void commitSelection();
     Q_INVOKABLE void cancelSelection();
     Q_INVOKABLE void deleteSelection();

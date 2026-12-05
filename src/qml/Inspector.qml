@@ -82,7 +82,7 @@ Rectangle {
                         Text { text: Math.round(editor.smoothDistance); color: c.textDim; font.pixelSize: 12; Layout.preferredWidth: 42; horizontalAlignment: Text.AlignRight } }
                     SectionHeader { visible: editor.tool === "select"; text: qsTr("Seleção"); Layout.fillWidth: true }
                     Text { visible: editor.tool === "select" && !editor.selecting; Layout.fillWidth: true; Layout.leftMargin: 12; Layout.rightMargin: 12; wrapMode: Text.WordWrap
-                           text: qsTr("Arraste um retângulo sobre o desenho (Ctrl+A seleciona tudo da camada). Depois mova, escale pelos cantos, gire ou espelhe."); color: c.textFaint; font.pixelSize: 12 }
+                           text: qsTr("Arraste um retângulo sobre o desenho (Ctrl+A seleciona tudo da camada). Ctrl+V cola uma foto ou print neste quadro. Depois mova, escale pelos cantos, gire ou espelhe."); color: c.textFaint; font.pixelSize: 12 }
                     FieldRow { visible: editor.tool === "select" && editor.selecting; stacked: true; label: qsTr("Transformar")
                         RowLayout { Layout.fillWidth: true; spacing: 4
                             Btn { icon: "RotateCcw"; bordered: true; tip: qsTr("Girar 15° para a esquerda"); onClicked: editor.rotateSelection(-15) }
@@ -181,7 +181,7 @@ Rectangle {
                         Btn { icon: "Plus"; small: true; dim: true; tip: qsTr("Importar imagem de referência"); onClicked: app.pickFiles(qsTr("Importar referência"), app.imageFilters, true, false, (p) => app.importReferences(p)) }
                     }
                     Text { visible: project.references.length === 0; Layout.fillWidth: true; Layout.leftMargin: 12; Layout.rightMargin: 12; wrapMode: Text.WordWrap
-                           text: qsTr("Importe uma foto ou print para usar de guia: pelo +, arrastando o arquivo para a tela ou com Ctrl+V. Use a ferramenta Referências (F) para mover e puxar os cantos. Ela fica atrás do desenho e não entra nos quadros."); color: c.textFaint; font.pixelSize: 12 }
+                           text: qsTr("Guias que ficam atrás do desenho em todos os quadros e não entram na exportação: importe pelo + (ou pelo botão de colar) e use a ferramenta Referências (F) para mover e puxar os cantos. Para colocar uma foto DENTRO do quadro, use Ctrl+V ou arraste o arquivo para a tela."); color: c.textFaint; font.pixelSize: 12 }
                     Repeater {
                         model: project.references
                         delegate: ColumnLayout {

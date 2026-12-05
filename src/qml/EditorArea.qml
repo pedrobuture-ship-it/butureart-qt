@@ -111,7 +111,8 @@ Rectangle {
                 keys: ["text/uri-list"]
                 onDropped: (drop) => {
                     const ok = drop.urls.map(String).filter(u => /\.(png|jpe?g|webp|bmp|gif)$/i.test(u))
-                    if (ok.length) app.importReferences(ok); else app.toast(qsTr("Solte uma imagem (png, jpg, webp…)."))
+                    if (ok.length && editor.pasteImageFile(ok[0])) { editor.tool = "select"; app.toast(qsTr("Imagem solta no quadro. Arraste para mover, puxe os cantos e Enter aplica.")) }
+                    else if (!ok.length) app.toast(qsTr("Solte uma imagem (png, jpg, webp…)."))
                 }
             }
             // referência selecionada: moldura e alças de redimensionar
