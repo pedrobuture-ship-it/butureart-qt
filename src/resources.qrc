@@ -29,6 +29,7 @@
         <file alias="Welcome.qml">qml/Welcome.qml</file>
         <file alias="Workspace.qml">qml/Workspace.qml</file>
         <file alias="Icons.js">qml/Icons.js</file>
+        <file alias="NativeDialogs.qml">qml/NativeDialogs.qml</file>
         <file alias="butureart.svg">../share/butureart.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
     </qresource>

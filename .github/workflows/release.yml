@@ -1,0 +1,146 @@
+name: Release
+# Publica os instaladores ao empurrar uma tag:  git tag v0.1.0 && git push --tags
+# Também roda à mão (Actions › Release › Run workflow) só para montar os pacotes, sem publicar.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  QT_VERSION: "6.8.3"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Compilar
+        shell: bash
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUTUREART_TESTS=OFF
+          cmake --build build
+      - name: Juntar o Qt (windeployqt)
+        shell: bash
+        run: |
+          mkdir -p stage
+          cp build/butureart.exe stage/
+          windeployqt --release --qmldir src --no-translations --no-system-d3d-compiler --no-opengl-sw stage/butureart.exe
+          ls stage
+      - name: Instalador (NSIS)
+        shell: bash
+        run: |
+          choco install nsis -y --no-progress
+          VERSION="$(sed -n 's/^project(butureart VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          cp LICENSE packaging/windows/LICENSE.txt
+          cd packaging/windows
+          "/c/Program Files (x86)/NSIS/makensis.exe" -V2 \
+            -DVERSION="$VERSION" \
+            -DAPPDIR="$GITHUB_WORKSPACE\\stage" \
+            -DLICENSEFILE="LICENSE.txt" \
+            -DOUTFILE="$GITHUB_WORKSPACE\\ButureArt_${VERSION}_x64-setup.exe" \
+            installer.nsi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: ButureArt_*_x64-setup.exe
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependências do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-x11-0 libxkbcommon-dev libfontconfig1-dev libdbus-1-dev \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 \
+            libxcb-xkb1 libxkbcommon-x11-0 libwayland-dev libfuse2 patchelf desktop-file-utils
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          cache: true
+      - name: Compilar
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUTUREART_TESTS=OFF -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build
+          DESTDIR="$PWD/AppDir" cmake --install build
+      - name: AppImage (linuxdeploy)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          QMAKE: ${{ env.QT_ROOT_DIR }}/bin/qmake
+          QML_SOURCES_PATHS: ${{ github.workspace }}/src
+          EXTRA_PLATFORM_PLUGINS: "libqwayland-generic.so;libqwayland-egl.so"
+          DEPLOY_PLATFORM_THEMES: "1"
+        run: |
+          VERSION="$(sed -n 's/^project(butureart VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          ls "$QT_ROOT_DIR/plugins/platforms" || true
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy-*.AppImage
+          export LD_LIBRARY_PATH="$QT_ROOT_DIR/lib:$LD_LIBRARY_PATH"
+          export LINUXDEPLOY_OUTPUT_VERSION="$VERSION"
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir --plugin qt --output appimage \
+            --desktop-file AppDir/usr/share/applications/butureart.desktop
+          mv ButureArt-*-x86_64.AppImage "ButureArt_${VERSION}_x86_64.AppImage" || ls
+      - name: Pacote .deb (Qt junto, em /opt/butureart)
+        run: |
+          D="deb/butureart_${VERSION}_amd64"
+          mkdir -p "$D/opt/butureart" "$D/usr/bin" "$D/usr/share/applications" "$D/usr/share/icons/hicolor/scalable/apps" "$D/DEBIAN"
+          cp -a AppDir/usr/. "$D/opt/butureart/"
+          ln -s /opt/butureart/bin/butureart "$D/usr/bin/butureart"
+          sed 's#^Exec=butureart#Exec=/opt/butureart/bin/butureart#' share/butureart.desktop > "$D/usr/share/applications/butureart.desktop"
+          cp share/butureart.svg "$D/usr/share/icons/hicolor/scalable/apps/"
+          cat > "$D/DEBIAN/control" <<CTL
+          Package: butureart
+          Version: ${VERSION}
+          Section: graphics
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Pedro Buture <noreply@users.noreply.github.com>
+          Depends: libc6 (>= 2.35), libgl1, libxkbcommon0, libxkbcommon-x11-0, libfontconfig1, libdbus-1-3, libx11-xcb1, libegl1
+          Recommends: ffmpeg
+          Homepage: https://github.com/pedrobuture-ship-it/butureart-qt
+          Description: Animação 2D quadro a quadro para mesa digitalizadora
+           Estúdio 2D para desenhar e animar personagens de jogo com a pressão da caneta,
+           camadas por contexto, hitboxes por quadro e exportação para Godot, spritesheet, GIF e vídeo.
+          CTL
+          sed -i 's/^          //' "$D/DEBIAN/control"
+          dpkg-deb --build --root-owner-group "$D" "ButureArt_${VERSION}_amd64.deb"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            ButureArt_*_x86_64.AppImage
+            ButureArt_*_amd64.deb
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Notas da versão (notas/<tag>.md)
+        run: |
+          f="notas/${GITHUB_REF_NAME}.md"
+          if [ ! -s "$f" ]; then echo "Faltam as notas da versão: $f"; exit 1; fi
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -la dist
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" dist/* --title "ButureArt $GITHUB_REF_NAME" --notes-file "notas/${GITHUB_REF_NAME}.md"

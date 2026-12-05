@@ -45,6 +45,8 @@ ApplicationWindow {
     function toast(text) { toastText.text = text; toastBox.opacity = 1; toastTimer.restart() }
     function openQuick() { if (project.isOpen) quickOpen.open() }
     function openTablet() { tabletDiag.open() }
+    // Windows e macOS: os diálogos nativos vêm do QML (no Linux o seletor é o portal, em C++)
+    Loader { active: picker.useQmlDialogs; source: "NativeDialogs.qml" }
     // seletor de arquivos do desktop (portal); o resultado vai para o callback de quem pediu
     property var pickCb: null
     function pickFiles(title, filters, multiple, folder, cb) { pickCb = cb; picker.pick(title, filters, multiple, folder) }

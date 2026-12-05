@@ -1,24 +1,38 @@
 #include "input/filepicker.h"
 
+#include <QUrl>
+
+#ifdef Q_OS_LINUX
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusMetaType>
 #include <QRandomGenerator>
-#include <QUrl>
 
 using Filter = QPair<QString, QList<QPair<uint, QString>>>;
 Q_DECLARE_METATYPE(Filter)
 Q_DECLARE_METATYPE(QList<Filter>)
+#endif
 
 FilePicker::FilePicker(QObject *parent) : QObject(parent) {
+#ifdef Q_OS_LINUX
     qDBusRegisterMetaType<QPair<uint, QString>>();
     qDBusRegisterMetaType<QList<QPair<uint, QString>>>();
     qDBusRegisterMetaType<Filter>();
     qDBusRegisterMetaType<QList<Filter>>();
+#endif
 }
 
+// Windows e macOS: o diálogo é aberto pelo QML.
+void FilePicker::deliver(const QStringList &pathsOrUrls) {
+    QStringList paths;
+    for (const QString &p : pathsOrUrls) paths << (p.startsWith("file:") ? QUrl(p).toLocalFile() : p);
+    finish(paths);
+}
+
+#ifdef Q_OS_LINUX
 void FilePicker::pick(const QString &title, const QVariantMap &filters, bool multiple, bool folder) {
     if (m_busy) return;
     auto bus = QDBusConnection::sessionBus();
@@ -71,8 +85,23 @@ void FilePicker::onResponse(uint response, const QVariantMap &results) {
     finish(paths);
 }
 
+#else   // Windows e macOS: o QML abre o diálogo nativo e responde por deliver()
+
+void FilePicker::pick(const QString &title, const QVariantMap &filters, bool multiple, bool folder) {
+    if (m_busy) return;
+    m_busy = true;
+    emit busyChanged();
+    emit dialogRequested(title, filters, multiple, folder);
+}
+
+void FilePicker::cancel() { if (m_busy) finish({}); }
+
+#endif
+
 void FilePicker::finish(const QStringList &paths) {
+#ifdef Q_OS_LINUX
     QDBusConnection::sessionBus().disconnect("org.freedesktop.portal.Desktop", m_handle, "org.freedesktop.portal.Request", "Response", this, SLOT(onResponse(uint, QVariantMap)));
+#endif
     m_busy = false;
     emit busyChanged();
     emit picked(paths);

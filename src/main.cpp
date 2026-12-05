@@ -10,6 +10,11 @@
 #include <QTimer>
 #include <QUrl>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <cstdio>
+#endif
+
 #include "cli.h"
 #include "engine/editor.h"
 #include "input/filepicker.h"
@@ -27,10 +32,18 @@ int main(int argc, char *argv[]) {
     for (int i = 1; i < argc; ++i) cliArgs << QString::fromLocal8Bit(argv[i]);
     const bool cli = isCliCommand(cliArgs);
     if (cli) qputenv("QT_QPA_PLATFORM", "offscreen");
+#ifdef Q_OS_WIN
+    // O .exe é de janela (sem console): para os comandos de terminal, usa o console de quem chamou, se houver.
+    if (cli && AttachConsole(ATTACH_PARENT_PROCESS)) {
+        FILE *f = nullptr;
+        freopen_s(&f, "CONOUT$", "w", stdout);
+        freopen_s(&f, "CONOUT$", "w", stderr);
+    }
+#endif
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("butureart");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(BUTUREART_VERSION);
     app.setOrganizationName("butureart");
     if (cli) return runCli(cliArgs);
 
