@@ -1375,7 +1375,7 @@ private slots:
     }
 
     void siteShots() {
-        // Só com BUTUREART_SHOTS=<pasta>: capturas 1600x1000 para o site (docs/art/tatu.png como animação de exemplo).
+        // Só com BUTUREART_SHOTS=<pasta>: capturas 1600x1000 para o repositório do site, butureartsite (docs/art/tatu.png como animação de exemplo).
         const QString out = qEnvironmentVariable("BUTUREART_SHOTS");
         const QString art = QString(BUTUREART_SOURCE_DIR) + "/docs/art/tatu.png";
         if (out.isEmpty() || !QFile::exists(art)) QSKIP("defina BUTUREART_SHOTS (e tenha docs/art/tatu.png)");

@@ -39,7 +39,14 @@ Também: camadas por contexto (tela/papel vegetal/prévia/exportação), grupos,
 Mapas e tilesets, ferramentas de rig (warp, laço, ossos), biblioteca. Veja `ROADMAP.md` para o que mais falta.
 
 ## Site
-A página do projeto está em `site/` (HTML estático, PT/EN, no estilo do site do ButureBlocks). Veja `site/README.md`.
+A página do projeto vive em outro repositório: **[butureartsite](https://github.com/pedrobuture-ship-it/butureartsite)** (HTML estático em português e inglês, no estilo do site do ButureBlocks, com o amarelo fosco do app). Ainda não está publicada em nenhum endereço.
+
+As capturas do site saem deste app. Depois de mudar o visual, refaça-as e copie para `assets/shots/` do repositório do site:
+
+    BUTUREART_SHOTS=/tmp/shots QT_QPA_PLATFORM=offscreen ./build/butureart_tests siteShots   # 1600×1000, com o tatu de docs/art/tatu.png
+    magick /tmp/shots/editor.png -quality 88 editor.webp                                       # e as demais
+
+`docs/img/` tem as fotos usadas neste README (`readmeShots` as refaz) e `docs/art/` o desenho do tatu-bola usado nas capturas.
 
 ## Testes
 `bin/test` (QtTest offscreen, inclui a janela real e o projeto antigo). `tools/test-real.sh` pilota o app real no Wayland com uma caneta virtual (uinput) e analisa o log de pressão. `BUTUREART_SHOTS=<pasta> ./build/butureart_tests screenshots` gera capturas dos painéis.
