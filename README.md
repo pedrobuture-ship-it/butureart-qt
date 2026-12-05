@@ -40,4 +40,4 @@ Mapas e tilesets, ferramentas de rig (warp, laço, ossos), biblioteca. Veja `ROA
 `bin/test` (QtTest offscreen, inclui a janela real e o projeto antigo). `tools/test-real.sh` pilota o app real no Wayland com uma caneta virtual (uinput) e analisa o log de pressão. `BUTUREART_SHOTS=<pasta> ./build/butureart_tests screenshots` gera capturas dos painéis.
 
 ## Licença
-MIT. Os ícones são do [Lucide](https://lucide.dev) (ISC).
+**Código aberto para estudo e uso não comercial.** O ButureArt está sob a [PolyForm Noncommercial 1.0.0](LICENSE): você pode estudar, usar (em casa, na escola, na faculdade), modificar e compartilhar, mas **não pode vender nem usar comercialmente**, e qualquer cópia ou versão modificada precisa manter o aviso de autoria do arquivo [`NOTICE`](NOTICE) (crédito a Pedro Buture). Não é "open source" no sentido da OSI, justamente por proibir o uso comercial. Componentes de terceiros: [`THIRD-PARTY.md`](THIRD-PARTY.md).
