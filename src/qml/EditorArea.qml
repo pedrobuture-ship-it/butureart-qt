@@ -19,7 +19,8 @@ Rectangle {
         { id: "fill", label: qsTr("Balde de tinta"), key: "G", icon: "PaintBucket" },
         { id: "picker", label: qsTr("Conta-gotas"), key: "I", icon: "Pipette" },
         { id: "hand", label: qsTr("Mão (mover tela)"), key: "H", icon: "Hand", group: true },
-        { id: "pivot", label: qsTr("Pivô do quadro"), key: "P", icon: "Crosshair" }
+        { id: "pivot", label: qsTr("Pivô do quadro"), key: "P", icon: "Crosshair" },
+        { id: "box", label: qsTr("Caixas (ataque, dano, encaixe, evento)"), key: "X", icon: "SquareDashed" }
     ]
 
     ColumnLayout {
@@ -101,6 +102,46 @@ Rectangle {
                 x: canvas.hoverPos.x - width / 2; y: canvas.hoverPos.y - height / 2
                 color: "transparent"; border.color: "#f2ffffff"; border.width: 1
                 Rectangle { anchors.fill: parent; anchors.margins: -1; radius: width / 2; color: "transparent"; border.color: "#b3000000" }
+            }
+            // caixas do quadro (em coordenadas do desenho; a matriz da vista leva até a tela)
+            Item {
+                id: boxLayer
+                visible: editor.hasDoc && (editor.boxes.length > 0 || editor.tool === "box")
+                opacity: editor.tool === "box" ? 1 : 0.4
+                width: editor.docWidth; height: editor.docHeight
+                transform: Matrix4x4 { matrix: canvas.viewMatrix }
+                readonly property real u: 1 / Math.max(0.05, canvas.zoom)
+                function color(k) { return k === "hit" ? "#ff453a" : k === "hurt" ? "#30d158" : k === "attach" ? "#0a84ff" : "#ffd60a" }
+                Repeater {
+                    model: editor.boxes
+                    delegate: Item {
+                        required property var modelData
+                        readonly property bool sel: editor.selectedBox === modelData.index && editor.tool === "box"
+                        x: modelData.x; y: modelData.y
+                        Rectangle {
+                            visible: !modelData.point
+                            width: modelData.w; height: modelData.h
+                            color: Qt.alpha(boxLayer.color(modelData.kind), 0.16)
+                            border.width: (sel ? 3 : 2) * boxLayer.u; border.color: boxLayer.color(modelData.kind)
+                            Rectangle { visible: sel; x: parent.width - 6 * boxLayer.u; y: parent.height - 6 * boxLayer.u; width: 12 * boxLayer.u; height: width
+                                        color: "white"; border.color: boxLayer.color(modelData.kind); border.width: boxLayer.u }
+                        }
+                        Item {
+                            visible: modelData.point
+                            Rectangle { x: -9 * boxLayer.u; y: -boxLayer.u; width: 18 * boxLayer.u; height: 2 * boxLayer.u; color: boxLayer.color(modelData.kind) }
+                            Rectangle { x: -boxLayer.u; y: -9 * boxLayer.u; width: 2 * boxLayer.u; height: 18 * boxLayer.u; color: boxLayer.color(modelData.kind) }
+                            Rectangle { x: -6 * boxLayer.u; y: -6 * boxLayer.u; width: 12 * boxLayer.u; height: width; radius: width / 2; color: "transparent"
+                                        border.width: (sel ? 3 : 2) * boxLayer.u; border.color: boxLayer.color(modelData.kind) }
+                        }
+                        Text { x: 4 * boxLayer.u; y: -15 * boxLayer.u; text: modelData.name; color: boxLayer.color(modelData.kind); font.pixelSize: 11
+                               scale: boxLayer.u; transformOrigin: Item.BottomLeft }
+                    }
+                }
+                Rectangle {
+                    visible: canvas.boxPreview.width > 0
+                    x: canvas.boxPreview.x; y: canvas.boxPreview.y; width: canvas.boxPreview.width; height: canvas.boxPreview.height
+                    color: Qt.alpha(boxLayer.color(editor.boxKind), 0.12); border.width: 2 * boxLayer.u; border.color: boxLayer.color(editor.boxKind)
+                }
             }
             // cruz do pivô do quadro
             Item {

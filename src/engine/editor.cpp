@@ -45,6 +45,7 @@ void Editor::attach(AnimDoc *d) {
         if (!currentLayer() && m_doc && !m_doc->layers.isEmpty()) m_layerId = m_doc->layers.last().id;
         emit layersChanged();
         emit hiddenHereChanged();
+        emit boxesChanged();
         emit framesChanged();
         emit historyChanged();
         emit frameChanged();
@@ -160,8 +161,10 @@ void Editor::setFrame(int f) {
     f = std::clamp(f, 0, int(m_doc->frames.size()) - 1);
     if (f == m_frame) return;
     m_frame = f;
+    m_selBox = -1;
     emit frameChanged();
     emit hiddenHereChanged();
+    emit boxesChanged();
 }
 
 void Editor::step(int delta) {
@@ -868,4 +871,140 @@ void Editor::showInAllFrames(const QString &layerId) {
             if (f.hidden.remove(layerId)) { ++f.rev; m_doc->markDirty(i); }
         }
     });
+}
+
+// ───────── caixas do quadro ─────────
+
+QVariantList Editor::boxes() const {
+    QVariantList l;
+    if (!m_doc || m_frame < 0 || m_frame >= m_doc->frames.size()) return l;
+    int i = 0;
+    for (const BoxDef &b : m_doc->frames[m_frame].boxes)
+        l << QVariantMap{{"index", i++}, {"kind", b.kind}, {"name", b.name}, {"x", b.x}, {"y", b.y}, {"w", b.w}, {"h", b.h}, {"point", b.isPoint()}};
+    return l;
+}
+
+const BoxDef *Editor::box(int i) const {
+    if (!m_doc || m_frame < 0 || m_frame >= m_doc->frames.size()) return nullptr;
+    const auto &b = m_doc->frames[m_frame].boxes;
+    return i >= 0 && i < b.size() ? &b[i] : nullptr;
+}
+
+void Editor::setBoxKind(const QString &k) {
+    if (k == m_boxKind || !QStringList{"hit", "hurt", "attach", "event"}.contains(k)) return;
+    m_boxKind = k;
+    emit boxesChanged();
+}
+
+void Editor::setSelectedBox(int i) {
+    if (i == m_selBox) return;
+    m_selBox = i;
+    emit boxesChanged();
+}
+
+int Editor::addBox(const QString &kind, double x, double y, double w, double h) {
+    if (!m_doc || m_frame >= m_doc->frames.size()) return -1;
+    int idx = -1;
+    snapshot("Nova caixa", [&] {
+        auto &bs = m_doc->frames[m_frame].boxes;
+        BoxDef b;
+        b.kind = kind;
+        b.x = std::round(x);
+        b.y = std::round(y);
+        b.w = (kind == "attach" || kind == "event") ? 0 : std::max(1.0, std::round(w));
+        b.h = (kind == "attach" || kind == "event") ? 0 : std::max(1.0, std::round(h));
+        int n = 1;
+        for (const BoxDef &o : bs) n += o.kind == kind;
+        b.name = (kind == "hit" ? "hit" : kind == "hurt" ? "hurt" : kind == "attach" ? "encaixe" : "evento") + QString::number(n);
+        bs.push_back(b);
+        idx = bs.size() - 1;
+        ++m_doc->frames[m_frame].rev;
+        m_doc->markDirty(m_frame);
+    });
+    m_selBox = idx;
+    emit boxesChanged();
+    return idx;
+}
+
+void Editor::removeBox(int i) {
+    if (!box(i)) return;
+    snapshot("Apagar caixa", [&] {
+        m_doc->frames[m_frame].boxes.removeAt(i);
+        m_doc->markDirty(m_frame);
+    });
+    m_selBox = -1;
+    emit boxesChanged();
+}
+
+void Editor::renameBox(int i, const QString &name) {
+    if (!box(i) || box(i)->name == name) return;
+    snapshot("Renomear caixa", [&] {
+        m_doc->frames[m_frame].boxes[i].name = name;
+        m_doc->markDirty(m_frame);
+    });
+    emit boxesChanged();
+}
+
+void Editor::copyBoxesToAllFrames() {
+    if (!m_doc || m_frame >= m_doc->frames.size()) return;
+    snapshot("Copiar caixas para todos os quadros", [&] {
+        const auto src = m_doc->frames[m_frame].boxes;
+        for (int i = 0; i < m_doc->frames.size(); ++i)
+            if (i != m_frame) { m_doc->frames[i].boxes = src; m_doc->markDirty(i); }
+    });
+    emit boxesChanged();
+}
+
+int Editor::boxAt(double x, double y, double tol) const {
+    if (!m_doc || m_frame >= m_doc->frames.size()) return -1;
+    const auto &bs = m_doc->frames[m_frame].boxes;
+    for (int i = bs.size() - 1; i >= 0; --i) {
+        const BoxDef &b = bs[i];
+        if (b.isPoint() ? std::hypot(x - b.x, y - b.y) <= tol * 1.5 : QRectF(b.x, b.y, b.w, b.h).adjusted(-tol / 2, -tol / 2, tol / 2, tol / 2).contains(x, y)) return i;
+    }
+    return -1;
+}
+
+bool Editor::boxCorner(int i, double x, double y, double tol) const {
+    const BoxDef *b = box(i);
+    return b && !b->isPoint() && std::hypot(x - (b->x + b->w), y - (b->y + b->h)) <= tol * 1.5;
+}
+
+void Editor::beginBoxEdit() {
+    if (m_doc && m_frame < m_doc->frames.size()) m_boxBefore = m_doc->frames[m_frame].boxes;
+}
+
+void Editor::setBoxGeometry(int i, double x, double y, double w, double h) {
+    if (!box(i)) return;
+    BoxDef &b = m_doc->frames[m_frame].boxes[i];
+    b.x = std::round(x);
+    b.y = std::round(y);
+    if (!b.isPoint()) { b.w = std::max(1.0, std::round(w)); b.h = std::max(1.0, std::round(h)); }
+    emit boxesChanged();
+}
+
+void Editor::endBoxEdit() {
+    if (!m_doc || m_frame >= m_doc->frames.size()) return;
+    const QString uid = m_doc->frames[m_frame].uid;
+    const QVector<BoxDef> before = m_boxBefore, after = m_doc->frames[m_frame].boxes;
+    if (before == after) return;
+    AnimDoc *d = m_doc;
+    auto put = [this, d, uid](const QVector<BoxDef> &v) {
+        const int fi = d->frameIndex(uid);
+        if (fi < 0) return;
+        d->frames[fi].boxes = v;
+        ++d->frames[fi].rev;
+        d->markDirty(fi);
+        d->notifyEdited(fi);
+        emit boxesChanged();
+    };
+    Command c;
+    c.label = "Mover caixa";
+    c.bytes = 512;
+    c.undo = [=] { put(before); };
+    c.redo = [=] { put(after); };
+    d->history.push(std::move(c));
+    ++d->frames[m_frame].rev;
+    d->markDirty(m_frame);
+    d->notifyEdited(m_frame);
 }

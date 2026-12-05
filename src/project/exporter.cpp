@@ -41,6 +41,7 @@ ExportInput collectExport(Project &project, const QString &charId, const QString
             a.frames << img;
             a.holds << d->frames[i].hold;
             a.pivots << (d->frames[i].hasPivot ? d->frames[i].pivot : c->pivot);
+            a.boxes << d->frames[i].boxes;
         }
         in.anims << a;
     }
@@ -66,6 +67,7 @@ struct Cell {
     QPointF pivot;
     int durationMs = 0;
     int hold = 1;
+    QVector<BoxDef> boxes;   // já no sistema da célula (cortado e escalado)
 };
 
 struct Prepared {
@@ -98,6 +100,13 @@ Prepared prepare(const ExportInput &in, const ExportOptions &o) {
             if (s != 1) img = img.scaled(sz, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
             c.img = img.convertedTo(QImage::Format_ARGB32_Premultiplied);
             c.pivot = (a.pivots.value(i) - crop.topLeft()) * s;
+            for (BoxDef b : a.boxes.value(i)) {
+                b.x = (b.x - crop.x()) * s;
+                b.y = (b.y - crop.y()) * s;
+                b.w *= s;
+                b.h *= s;
+                c.boxes << b;
+            }
             cells << c;
         }
         p.perAnim << cells;
@@ -190,7 +199,7 @@ ExportResult exportSheet(const ExportInput &in, const ExportOptions &o, bool god
             const auto &e = sh.entries[i];
             const Cell &c = p.perAnim[e.anim][e.cell];
             const QRect fr = e.rect;
-            frames << QJsonObject{
+            QJsonObject fo{
                 {"filename", QString("%1 %2").arg(c.anim).arg(e.cell + 1)},
                 {"frame", QJsonObject{{"x", fr.x()}, {"y", fr.y()}, {"w", fr.width()}, {"h", fr.height()}}},
                 {"rotated", false}, {"trimmed", false},
@@ -199,6 +208,16 @@ ExportResult exportSheet(const ExportInput &in, const ExportOptions &o, bool god
                 {"duration", o.expandHolds ? int(std::lround(1000.0 / std::max(1, in.anims[e.anim].fps))) : c.durationMs},
                 {"pivot", QJsonObject{{"x", std::round(c.pivot.x() * 100) / 100}, {"y", std::round(c.pivot.y() * 100) / 100}}},
                 {"animation", c.anim}};
+            if (!c.boxes.isEmpty()) {
+                QJsonArray bs;
+                for (const BoxDef &b : c.boxes) {
+                    QJsonObject o = b.toJson();
+                    for (const char *k : {"x", "y", "w", "h"}) if (o.contains(k)) o[k] = std::round(o[k].toDouble() * 100) / 100;
+                    bs << o;
+                }
+                fo["boxes"] = bs;
+            }
+            frames << fo;
         }
         // faixas por animação (frameTags do Aseprite) e a lista de quadros de cada uma
         int idx = 0;

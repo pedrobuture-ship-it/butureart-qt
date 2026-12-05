@@ -16,6 +16,7 @@ struct Frame {
     QPointF pivot;
     QHash<QString, QImage> cels;
     QSet<QString> hidden;   // camadas escondidas só neste quadro
+    QVector<BoxDef> boxes;  // hitboxes, hurtboxes, pontos de encaixe e eventos
     QVector<StrokeRec> strokes;
     int rev = 0;   // muda a cada alteração (as miniaturas se atualizam por ele)
 };

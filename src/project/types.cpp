@@ -34,6 +34,23 @@ LayerDef LayerDef::fromJson(const QJsonObject &o) {
     return l;
 }
 
+QJsonObject BoxDef::toJson() const {
+    QJsonObject o{{"kind", kind}, {"name", name}, {"x", x}, {"y", y}};
+    if (!isPoint()) { o["w"] = w; o["h"] = h; }
+    return o;
+}
+
+BoxDef BoxDef::fromJson(const QJsonObject &o) {
+    BoxDef b;
+    b.kind = o["kind"].toString("hit");
+    b.name = o["name"].toString();
+    b.x = o["x"].toDouble();
+    b.y = o["y"].toDouble();
+    b.w = o["w"].toDouble();
+    b.h = o["h"].toDouble();
+    return b;
+}
+
 QJsonObject GroupDef::toJson() const {
     return {{"id", id}, {"name", name}, {"visible", visible}, {"locked", locked}, {"collapsed", collapsed}, {"opacity", opacity}};
 }

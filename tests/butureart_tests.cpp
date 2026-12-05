@@ -713,6 +713,74 @@ private slots:
         QVERIFY(run({"--help"}, &code).contains("butureart export"));
     }
 
+    void boxesCreateMoveResizeUndoAndExport() {
+        Rig r;
+        QVERIFY(r.ready());
+        r.editor.setTool("box");
+        r.editor.setBoxKind("hit");
+        // arrastar com a caneta numa área vazia cria uma caixa
+        auto drag = [&](double x0, double y0, double x1, double y1) {
+            const QPointF a = r.at(x0, y0), b = r.at(x1, y1);
+            tablet(r.window, QEvent::TabletPress, a, 0.5, Qt::LeftButton, Qt::LeftButton);
+            for (int i = 1; i <= 10; ++i) tablet(r.window, QEvent::TabletMove, a + (b - a) * i / 10, 0.5, Qt::NoButton, Qt::LeftButton);
+            tablet(r.window, QEvent::TabletRelease, b, 0, Qt::LeftButton, Qt::NoButton);
+        };
+        drag(200, 200, 400, 360);
+        QCOMPARE(r.editor.boxes().size(), 1);
+        QVariantMap b = r.editor.boxes()[0].toMap();
+        QVERIFY(qAbs(b["x"].toDouble() - 200) <= 2 && qAbs(b["w"].toDouble() - 200) <= 3 && qAbs(b["h"].toDouble() - 160) <= 3);
+        QCOMPARE(r.editor.selectedBox(), 0);
+        // arrastar de dentro move; do canto redimensiona
+        drag(300, 280, 340, 300);
+        b = r.editor.boxes()[0].toMap();
+        QVERIFY(qAbs(b["x"].toDouble() - 240) <= 3 && qAbs(b["y"].toDouble() - 220) <= 3 && qAbs(b["w"].toDouble() - 200) <= 3);
+        drag(440, 380, 480, 420);   // canto inferior direito (x+w, y+h) = (440, 380)
+        b = r.editor.boxes()[0].toMap();
+        QVERIFY(qAbs(b["w"].toDouble() - 240) <= 4 && qAbs(b["h"].toDouble() - 200) <= 4);
+        QCOMPARE(r.editor.boxes().size(), 1);
+        // cada arrasto é um desfazer
+        r.editor.undo();
+        QVERIFY(qAbs(r.editor.boxes()[0].toMap()["w"].toDouble() - 200) <= 3);
+        r.editor.undo();
+        QVERIFY(qAbs(r.editor.boxes()[0].toMap()["x"].toDouble() - 200) <= 2);
+        // ponto de encaixe: um clique
+        r.editor.setBoxKind("attach");
+        drag(100, 100, 100, 100);
+        QCOMPARE(r.editor.boxes().size(), 2);
+        QVERIFY(r.editor.boxes()[1].toMap()["point"].toBool());
+        r.editor.renameBox(1, "mao");
+        r.editor.removeBox(0);
+        QCOMPARE(r.editor.boxes().size(), 1);
+        r.editor.undo();
+        QCOMPARE(r.editor.boxes().size(), 2);
+
+        // vão para o arquivo, voltam ao abrir e saem na exportação (coordenadas da célula cortada)
+        r.editor.addFrame(-1, -1);
+        r.editor.setFrame(0);
+        fillCel(*r.editor.doc(), 0, "linha", Qt::blue);
+        r.editor.copyBoxesToAllFrames();
+        QCOMPARE(r.editor.doc()->frames[1].boxes.size(), 2);
+        r.project.saveNow();
+        const QString path = r.project.path();
+        Project q;
+        QVERIFY(q.openProject(path));
+        AnimDoc *d = q.animation("heroi", "idle");
+        QCOMPARE(d->frames[0].boxes.size(), 2);
+        QCOMPARE(d->frames[0].boxes[1].name, QString("mao"));
+        QVERIFY(d->frames[0].boxes[1].isPoint());
+        ExportOptions o;
+        QTemporaryDir out;
+        o.outDir = out.path();
+        o.trim = false;
+        QVERIFY(runExport(collectExport(q, "heroi", {}), o).ok);
+        QFile f(out.path() + "/heroi.json");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonArray fr = QJsonDocument::fromJson(f.readAll()).object()["frames"].toArray();
+        QVERIFY(fr[0].toObject().contains("boxes"));
+        QCOMPARE(fr[0].toObject()["boxes"].toArray().size(), 2);
+        QVERIFY(r.warnings.isEmpty());
+    }
+
     void stampsFollowPressure() {
         const BrushDef ink = defaultBrushes()[1];
         QVERIFY(dynamics(ink, 1).radius > dynamics(ink, 0.1).radius * 3);

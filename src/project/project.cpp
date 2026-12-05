@@ -282,6 +282,7 @@ AnimDoc *Project::loadAnim(Character &c, const QString &animId) {
             f.pivot = QPointF(fo.value("pivot").toObject().value("x").toDouble(), fo.value("pivot").toObject().value("y").toDouble());
         }
         for (const QJsonValue &h : fo.value("hidden").toArray()) f.hidden.insert(h.toString());
+        for (const QJsonValue &b : fo.value("boxes").toArray()) f.boxes.push_back(BoxDef::fromJson(b.toObject()));
         const QString n = frameName(i);
         for (const LayerDef &l : c.layers) {
             QImage img(dir + "/camadas/" + n + "/" + l.id + ".png");
@@ -474,6 +475,11 @@ void Project::doSave() {
                 QStringList hs(f.hidden.begin(), f.hidden.end());
                 hs.sort();
                 fo["hidden"] = QJsonArray::fromStringList(hs);
+            }
+            if (!f.boxes.isEmpty()) {
+                QJsonArray bs;
+                for (const BoxDef &b : f.boxes) bs << b.toJson();
+                fo["boxes"] = bs;
             }
             fo["pivot"] = f.hasPivot ? QJsonValue(QJsonObject{{"x", f.pivot.x()}, {"y", f.pivot.y()}}) : QJsonValue(QJsonValue::Null);
             fr << fo;

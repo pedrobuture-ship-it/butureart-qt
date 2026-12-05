@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include "project/types.h"
+
 class Project;
 
 // Exportação para jogos: spritesheet + JSON (formato do Aseprite, com pivôs), SpriteFrames do Godot,
@@ -32,6 +34,7 @@ struct ExportAnim {
     QVector<QImage> frames;
     QVector<int> holds;
     QVector<QPointF> pivots;
+    QVector<QVector<BoxDef>> boxes;   // por quadro, em coordenadas do desenho
 };
 
 struct ExportInput {

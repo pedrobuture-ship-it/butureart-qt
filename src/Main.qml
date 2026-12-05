@@ -175,6 +175,8 @@ ApplicationWindow {
     Shortcut { sequence: "Alt+O"; onActivated: editor.onion = !editor.onion }
     Shortcut { sequence: "M"; enabled: !win.typing; onActivated: if (canvas) canvas.mirrored = !canvas.mirrored }
     Shortcut { sequence: "Home"; enabled: !win.typing; onActivated: if (canvas) canvas.fitView() }
+    Shortcut { sequence: "Delete"; enabled: editor.tool === "box" && editor.selectedBox >= 0 && !win.typing; onActivated: editor.removeBox(editor.selectedBox) }
+    Shortcut { sequence: "X"; enabled: !win.typing; onActivated: editor.tool = "box" }
     Shortcut { sequence: "B"; enabled: !win.typing; onActivated: editor.tool = "brush" }
     Shortcut { sequence: "E"; enabled: !win.typing; onActivated: editor.tool = "eraser" }
     Shortcut { sequence: "G"; enabled: !win.typing; onActivated: editor.tool = "fill" }

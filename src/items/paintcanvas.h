@@ -3,6 +3,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
+#include <QMatrix4x4>
 #include <QPointF>
 #include <QQuickItem>
 #include <QTimer>
@@ -20,6 +21,8 @@ class PaintCanvas : public QQuickItem {
     Q_PROPERTY(double zoom READ zoom WRITE setZoom NOTIFY viewChanged)
     Q_PROPERTY(double viewRotation READ viewRotation WRITE setViewRotation NOTIFY viewChanged)
     Q_PROPERTY(bool mirrored READ mirrored WRITE setMirrored NOTIFY viewChanged)
+    Q_PROPERTY(QMatrix4x4 viewMatrix READ viewMatrix NOTIFY viewChanged)
+    Q_PROPERTY(QRectF boxPreview READ boxPreview NOTIFY boxPreviewChanged)
     Q_PROPERTY(QPointF hoverPos READ hoverPos NOTIFY hoverChanged)
     Q_PROPERTY(bool hovering READ hovering NOTIFY hoverChanged)
     Q_PROPERTY(bool drawing READ drawing NOTIFY drawingChanged)
@@ -38,6 +41,8 @@ public:
     double viewRotation() const { return m_rot; }
     void setViewRotation(double r);
     bool mirrored() const { return m_mirror; }
+    QMatrix4x4 viewMatrix() const { return QMatrix4x4(viewTransform()); }
+    QRectF boxPreview() const { return m_boxPreview; }
     void setMirrored(bool v);
     QPointF hoverPos() const { return m_hover; }
     bool hovering() const { return m_hovering; }
@@ -58,6 +63,7 @@ public:
     bool handleTablet(QTabletEvent *ev);
 
 signals:
+    void boxPreviewChanged();
     void editorChanged();
     void viewChanged();
     void hoverChanged();
@@ -78,7 +84,7 @@ protected:
     void keyReleaseEvent(QKeyEvent *e) override;
 
 private:
-    enum class Mode { None, Draw, Erase, Pan, Rotate, Click, Pick, Undo };
+    enum class Mode { None, Draw, Erase, Pan, Rotate, Click, Pick, Undo, Box };
     static Mode actionMode(const QString &action);
     static constexpr int TILE = 256;
 
@@ -116,6 +122,12 @@ private:
     QPointF m_lastItem;
     QPointF m_hover;
     bool m_hovering = false;
+    enum class BoxAct { Create, Move, Resize };
+    BoxAct m_boxAct = BoxAct::Create;
+    int m_boxIdx = -1;
+    bool m_boxCreating = false;
+    QPointF m_boxStart;
+    QRectF m_boxOrig, m_boxPreview;
     bool m_spaceDown = false, m_rotDown = false, m_mirror = false;
     double m_rotStartAngle = 0, m_rotStartRot = 0;
     QPointF m_rotStartPan;

@@ -124,6 +124,35 @@ Rectangle {
                     SectionHeader { text: qsTr("Papel vegetal"); Layout.fillWidth: true }
                     FieldRow { label: qsTr("Anteriores"); Seg { model: [0,1,2,3,4].map(n => ({ id: String(n), label: String(n) })); current: String(editor.onionBefore); onPicked: (id) => editor.onionBefore = parseInt(id) } }
                     FieldRow { label: qsTr("Próximos"); Seg { model: [0,1,2,3,4].map(n => ({ id: String(n), label: String(n) })); current: String(editor.onionAfter); onPicked: (id) => editor.onionAfter = parseInt(id) } }
+                    Rectangle { Layout.fillWidth: true; Layout.topMargin: 6; Layout.preferredHeight: 1; color: c.border }
+                    SectionHeader {
+                        text: qsTr("Caixas do quadro"); Layout.fillWidth: true
+                        Btn { icon: "Copy"; small: true; dim: true; tip: qsTr("Copiar as caixas para todos os quadros"); enabled: editor.boxes.length > 0; onClicked: editor.copyBoxesToAllFrames() }
+                    }
+                    FieldRow { stacked: true; label: qsTr("Nova caixa (ferramenta X)")
+                        Seg { model: [ { id: "hit", label: qsTr("Ataque") }, { id: "hurt", label: qsTr("Dano") }, { id: "attach", label: qsTr("Encaixe") }, { id: "event", label: qsTr("Evento") } ]
+                              current: editor.boxKind; onPicked: (id) => { editor.boxKind = id; editor.tool = "box" } } }
+                    Repeater {
+                        model: editor.boxes
+                        delegate: Rectangle {
+                            id: bx
+                            required property var modelData
+                            Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8; Layout.preferredHeight: 28; radius: 6
+                            color: editor.selectedBox === modelData.index ? c.accentSoft : "transparent"
+                            MouseArea { anchors.fill: parent; onClicked: { editor.selectedBox = modelData.index; editor.tool = "box" } }
+                            RowLayout {
+                                anchors { fill: parent; leftMargin: 6; rightMargin: 4 }
+                                spacing: 6
+                                Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; radius: modelData.point ? 5 : 2
+                                            color: modelData.kind === "hit" ? "#ff453a" : modelData.kind === "hurt" ? "#30d158" : modelData.kind === "attach" ? "#0a84ff" : "#ffd60a" }
+                                Pill { Layout.fillWidth: true; text: modelData.name; onAccepted: editor.renameBox(modelData.index, text) }
+                                Text { text: modelData.point ? modelData.x + "," + modelData.y : modelData.w + "×" + modelData.h; color: c.textDim; font.pixelSize: 11 }
+                                Btn { icon: "X"; small: true; dim: true; tip: qsTr("Apagar caixa"); onClicked: editor.removeBox(modelData.index) }
+                            }
+                        }
+                    }
+                    Text { visible: editor.boxes.length === 0; Layout.fillWidth: true; Layout.leftMargin: 12; Layout.rightMargin: 12; wrapMode: Text.WordWrap
+                           text: qsTr("Sem caixas neste quadro. Escolha a ferramenta Caixas (X) e arraste no desenho."); color: c.textFaint; font.pixelSize: 12 }
                 }
             }
         }

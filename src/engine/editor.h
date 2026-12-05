@@ -46,6 +46,9 @@ class Editor : public QObject {
     Q_PROPERTY(QString solo READ solo NOTIFY layersChanged)
     Q_PROPERTY(bool focusMode READ focusMode WRITE setFocusMode NOTIFY layersChanged)
     Q_PROPERTY(QStringList hiddenHere READ hiddenHere NOTIFY hiddenHereChanged)
+    Q_PROPERTY(QVariantList boxes READ boxes NOTIFY boxesChanged)
+    Q_PROPERTY(QString boxKind READ boxKind WRITE setBoxKind NOTIFY boxesChanged)
+    Q_PROPERTY(int selectedBox READ selectedBox WRITE setSelectedBox NOTIFY boxesChanged)
     Q_PROPERTY(QVariantList frames READ frames NOTIFY framesChanged)
     Q_PROPERTY(QVariantList tabs READ tabs NOTIFY tabsChanged)
     Q_PROPERTY(int tabIndex READ tabIndex NOTIFY tabsChanged)
@@ -108,6 +111,11 @@ public:
     bool focusMode() const { return m_focus; }
     void setFocusMode(bool v);
     QStringList hiddenHere() const;
+    QVariantList boxes() const;
+    QString boxKind() const { return m_boxKind; }
+    void setBoxKind(const QString &k);
+    int selectedBox() const { return m_selBox; }
+    void setSelectedBox(int i);
     // pode desenhar nesta camada? (visível na tela, sem bloqueio na camada nem no grupo, não escondida neste quadro)
     bool paintable(const LayerDef &l) const;
     QVariantList frames() const;
@@ -148,6 +156,19 @@ public:
     Q_INVOKABLE void closeTab(int i);
     Q_INVOKABLE void activateTab(int i);
     Q_INVOKABLE void closeAll();
+
+    // caixas do quadro atual (hitbox/hurtbox/encaixe/evento)
+    Q_INVOKABLE int addBox(const QString &kind, double x, double y, double w = 0, double h = 0);
+    Q_INVOKABLE void removeBox(int i);
+    Q_INVOKABLE void renameBox(int i, const QString &name);
+    Q_INVOKABLE void copyBoxesToAllFrames();
+    Q_INVOKABLE int boxAt(double x, double y, double tol) const;          // índice da caixa sob o ponto (-1 = nenhuma)
+    Q_INVOKABLE bool boxCorner(int i, double x, double y, double tol) const;   // perto do canto de redimensionar?
+    // edição ao vivo (arrastar): um único desfazer por arrasto
+    void beginBoxEdit();
+    void setBoxGeometry(int i, double x, double y, double w, double h);
+    void endBoxEdit();
+    const BoxDef *box(int i) const;
 
     // camadas: visibilidade
     Q_INVOKABLE void soloLayer(const QString &id);                 // Alt+clique no olho
@@ -205,6 +226,7 @@ signals:
     void layerChanged();
     void layersChanged();
     void hiddenHereChanged();
+    void boxesChanged();
     void framesChanged();
     void brushChanged();
     void smoothChanged();
@@ -239,6 +261,9 @@ private:
     QString m_tool = "brush";
     int m_fillGap = 3;
     bool m_focus = false;
+    QString m_boxKind = "hit";
+    int m_selBox = -1;
+    QVector<BoxDef> m_boxBefore;
     SmoothingOptions m_smooth;
     PenMonitor m_pen;
     PenConfig m_penCfg;

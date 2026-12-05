@@ -27,6 +27,18 @@ struct LayerDef {
     static LayerDef fromJson(const QJsonObject &o);
 };
 
+// Caixa de um quadro: acerto (hit), dano (hurt), ponto de encaixe (attach) ou evento. Pontos têm w = h = 0.
+struct BoxDef {
+    QString kind = "hit";   // hit | hurt | attach | event
+    QString name;
+    double x = 0, y = 0, w = 0, h = 0;
+
+    bool isPoint() const { return kind == "attach" || kind == "event"; }
+    QJsonObject toJson() const;
+    static BoxDef fromJson(const QJsonObject &o);
+    bool operator==(const BoxDef &o) const { return kind == o.kind && name == o.name && x == o.x && y == o.y && w == o.w && h == o.h; }
+};
+
 // Pasta de camadas: olho, bloqueio e opacidade próprios.
 struct GroupDef {
     QString id, name;
