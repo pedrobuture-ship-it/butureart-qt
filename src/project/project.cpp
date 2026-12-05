@@ -1,0 +1,514 @@
+#include "project/project.h"
+
+#include <QDateTime>
+#include <QPainter>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSaveFile>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QThreadPool>
+#include <QtConcurrent>
+
+namespace {
+
+QJsonObject readJson(const QString &path) {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+}
+
+bool writeAtomic(const QString &path, const QByteArray &data) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile f(path);
+    f.setDirectWriteFallback(false);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    f.write(data);
+    return f.commit();
+}
+
+QByteArray pretty(const QJsonObject &o) { return QJsonDocument(o).toJson(QJsonDocument::Indented); }
+
+bool isBlank(const QImage &img) {
+    for (int y = 0; y < img.height(); ++y) {
+        const QRgb *row = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+        for (int x = 0; x < img.width(); ++x)
+            if (qAlpha(row[x])) return false;
+    }
+    return true;
+}
+
+bool writePng(const QString &path, const QImage &img) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile f(path);
+    f.setDirectWriteFallback(false);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    img.convertedTo(QImage::Format_ARGB32).save(&f, "PNG");
+    return f.commit();
+}
+
+// O que o fio de trabalho grava de um quadro (cópias baratas: QImage é compartilhado até alguém escrever).
+struct FrameJob {
+    QString name;
+    QImage composed;
+    QHash<QString, QImage> cels;
+    QByteArray strokes;
+};
+struct AnimJob {
+    QString dir;
+    QByteArray json;
+    bool all = false;
+    int frameCount = 0;
+    QVector<int> indexes;
+    QVector<FrameJob> frames;
+    QStringList layerIds;
+};
+
+QString runJob(const AnimJob &j) {
+    if (!writeAtomic(j.dir + "/animacao.json", j.json)) return "não foi possível gravar " + j.dir + "/animacao.json";
+    for (const FrameJob &f : j.frames) {
+        if (!writePng(j.dir + "/" + f.name + ".png", f.composed)) return "falha ao gravar " + f.name + ".png";
+        for (const QString &id : j.layerIds) {
+            const QString p = j.dir + "/camadas/" + f.name + "/" + id + ".png";
+            const QImage img = f.cels.value(id);
+            if (img.isNull() || isBlank(img)) QFile::remove(p);
+            else if (!writePng(p, img)) return "falha ao gravar " + p;
+        }
+        if (!writeAtomic(j.dir + "/tracos/" + f.name + ".json", f.strokes)) return "falha ao gravar traços";
+    }
+    if (j.all) {   // quadros removidos: apaga os arquivos que sobraram além do último
+        for (int i = j.frameCount;; ++i) {
+            const QString n = Project::frameName(i);
+            if (!QFile::exists(j.dir + "/" + n + ".png") && !QDir(j.dir + "/camadas/" + n).exists()) break;
+            QFile::remove(j.dir + "/" + n + ".png");
+            QDir(j.dir + "/camadas/" + n).removeRecursively();
+            QFile::remove(j.dir + "/tracos/" + n + ".json");
+        }
+    }
+    return {};
+}
+
+} // namespace
+
+Project::Project(QObject *parent) : QObject(parent) {
+    m_timer.setSingleShot(true);
+    m_timer.setInterval(600);
+    connect(&m_timer, &QTimer::timeout, this, &Project::doSave);
+}
+
+Project::~Project() { closeProject(); }
+
+QString Project::projectsDir() const {
+    const QByteArray env = qgetenv("BUTUREART_HOME");
+    return env.isEmpty() ? QDir::homePath() + "/ButureArt" : QString::fromLocal8Bit(env);
+}
+
+QString Project::slugify(const QString &s) {
+    QString n = s.normalized(QString::NormalizationForm_D).toLower();
+    QString out;
+    for (const QChar c : n) {
+        if (c.category() == QChar::Mark_NonSpacing) continue;
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) out += c;
+        else if (!out.isEmpty() && !out.endsWith('-')) out += '-';
+    }
+    while (out.endsWith('-')) out.chop(1);
+    return out.isEmpty() ? "sem-nome" : out;
+}
+
+QString Project::uniqueSlug(const QString &name, const QStringList &taken) {
+    const QString base = slugify(name);
+    if (!taken.contains(base)) return base;
+    for (int i = 2;; ++i)
+        if (!taken.contains(QString("%1-%2").arg(base, QString::number(i)))) return QString("%1-%2").arg(base).arg(i);
+}
+
+void Project::setStatus(const QString &s, const QString &err) {
+    m_status = s;
+    m_error = err;
+    emit saveChanged();
+}
+
+QString Project::animDir(const QString &c, const QString &a) const { return m_path + "/personagens/" + c + "/" + a; }
+
+// ───────── abrir / criar / fechar ─────────
+
+bool Project::openProject(const QString &path) {
+    closeProject();
+    const QString p = QDir(path).absolutePath();
+    if (!QFile::exists(p + "/project.json")) return false;
+    m_path = p;
+    m_json = readJson(p + "/project.json");
+    load();
+    pushRecent();
+    setStatus("idle");
+    emit changed();
+    return true;
+}
+
+void Project::load() {
+    m_chars.clear();
+    m_charOrder.clear();
+    for (const QJsonValue &v : m_json.value("characters").toArray()) {
+        const QString id = v.toString();
+        const QJsonObject o = readJson(m_path + "/personagens/" + id + "/personagem.json");
+        Character c;
+        c.id = id;
+        c.name = o.value("name").toString(id);
+        c.w = o.value("canvas").toObject().value("w").toInt(m_json.value("canvas").toObject().value("w").toInt(1024));
+        c.h = o.value("canvas").toObject().value("h").toInt(m_json.value("canvas").toObject().value("h").toInt(1024));
+        c.pivot = QPointF(o.value("pivot").toObject().value("x").toDouble(c.w / 2.0), o.value("pivot").toObject().value("y").toDouble(c.h * 0.9));
+        for (const QJsonValue &l : o.value("layers").toArray()) c.layers.push_back(LayerDef::fromJson(l.toObject()));
+        if (c.layers.isEmpty()) c.layers = defaultLayers();
+        for (const QJsonValue &a : o.value("animations").toArray()) {
+            c.animations << a.toString();
+            c.animNames[a.toString()] = readJson(animDir(id, a.toString()) + "/animacao.json").value("name").toString(a.toString());
+        }
+        c.rig = o.value("rig");
+        m_chars[id] = c;
+        m_charOrder << id;
+    }
+}
+
+bool Project::createProject(const QString &name, int w, int h) {
+    closeProject();
+    QDir().mkpath(projectsDir());
+    QStringList taken;
+    for (const QString &d : QDir(projectsDir()).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) taken << QString(d).remove(".butureart");
+    const QString slug = uniqueSlug(name, taken);
+    m_path = projectsDir() + "/" + slug + ".butureart";
+    QDir().mkpath(m_path);
+    m_json = QJsonObject{{"app", "butureart"}, {"version", 1}, {"name", name}, {"createdAt", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
+                         {"fps", 12}, {"canvas", QJsonObject{{"w", w}, {"h", h}}}, {"characters", QJsonArray()},
+                         {"maps", QJsonArray()}, {"tilesets", QJsonArray()}, {"references", QJsonArray()}};
+    writeProjectJson();
+    QFile::copy(":/FORMATO.md", m_path + "/FORMATO.md");
+    load();
+    pushRecent();
+    setStatus("idle");
+    emit changed();
+    return true;
+}
+
+void Project::closeProject() {
+    if (m_path.isEmpty()) return;
+    emit closing();
+    m_timer.stop();
+    doSave();
+    QThreadPool::globalInstance()->waitForDone();
+    for (auto &c : m_chars) qDeleteAll(c.docs);
+    m_chars.clear();
+    m_charOrder.clear();
+    m_dirtyDocs.clear();
+    m_structDocs.clear();
+    m_dirtyChars.clear();
+    m_path.clear();
+    m_json = {};
+    emit changed();
+}
+
+void Project::pushRecent() {
+    QSettings s;
+    QStringList r = s.value("recent").toStringList();
+    r.removeAll(m_path);
+    r.prepend(m_path);
+    while (r.size() > 12) r.removeLast();
+    s.setValue("recent", r);
+    emit recentChanged();
+}
+
+QVariantList Project::listProjects() const {
+    QVariantList out;
+    for (const QFileInfo &d : QDir(projectsDir()).entryInfoList({"*.butureart"}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))
+        if (QFile::exists(d.filePath() + "/project.json"))
+            out << QVariantMap{{"path", d.filePath()}, {"name", readJson(d.filePath() + "/project.json").value("name").toString(d.baseName())}};
+    return out;
+}
+
+QVariantList Project::recent() const {
+    QVariantList out;
+    for (const QString &p : QSettings().value("recent").toStringList())
+        if (QFile::exists(p + "/project.json"))
+            out << QVariantMap{{"path", p}, {"name", readJson(p + "/project.json").value("name").toString(QFileInfo(p).baseName())}};
+    return out;
+}
+
+// ───────── árvore ─────────
+
+QVariantList Project::tree() const {
+    QVariantList out;
+    for (const QString &cid : m_charOrder) {
+        const Character &c = m_chars[cid];
+        QVariantList anims;
+        for (const QString &a : c.animations) anims << QVariantMap{{"id", a}, {"name", c.animNames.value(a, a)}};
+        out << QVariantMap{{"id", cid}, {"name", c.name}, {"animations", anims}};
+    }
+    return out;
+}
+
+QString Project::charName(const QString &id) const { return m_chars.contains(id) ? m_chars[id].name : id; }
+QString Project::animName(const QString &c, const QString &a) const { return m_chars.contains(c) ? m_chars[c].animNames.value(a, a) : a; }
+
+// ───────── animações ─────────
+
+AnimDoc *Project::animation(const QString &charId, const QString &animId) {
+    if (!m_chars.contains(charId)) return nullptr;
+    Character &c = m_chars[charId];
+    if (AnimDoc *d = c.docs.value(animId)) return d;
+    if (!c.animations.contains(animId)) return nullptr;
+    return loadAnim(c, animId);
+}
+
+AnimDoc *Project::loadAnim(Character &c, const QString &animId) {
+    const QString dir = animDir(c.id, animId);
+    const QJsonObject o = readJson(dir + "/animacao.json");
+    auto *doc = new AnimDoc(c.w, c.h);
+    doc->layers = c.layers;
+    doc->frames.clear();
+    doc->name = o.value("name").toString(animId);
+    doc->fps = std::clamp(o.value("fps").toInt(12), 1, 60);
+    doc->loop = o.value("loop").toString("loop");
+    for (const QJsonValue &t : o.value("tags").toArray()) doc->tags << t.toString();
+    const QJsonArray frames = o.value("frames").toArray();
+    for (int i = 0; i < frames.size(); ++i) {
+        const QJsonObject fo = frames[i].toObject();
+        Frame f;
+        f.uid = doc->newUid();
+        f.hold = std::max(1, fo.value("hold").toInt(1));
+        if (fo.value("pivot").isObject()) {
+            f.hasPivot = true;
+            f.pivot = QPointF(fo.value("pivot").toObject().value("x").toDouble(), fo.value("pivot").toObject().value("y").toDouble());
+        }
+        const QString n = frameName(i);
+        for (const LayerDef &l : c.layers) {
+            QImage img(dir + "/camadas/" + n + "/" + l.id + ".png");
+            if (img.isNull()) continue;
+            if (img.size() != doc->size()) {
+                QImage fixed(doc->size(), QImage::Format_ARGB32_Premultiplied);
+                fixed.fill(Qt::transparent);
+                QPainter p(&fixed);
+                p.drawImage(0, 0, img);
+                img = fixed;
+            }
+            f.cels[l.id] = img.convertedTo(QImage::Format_ARGB32_Premultiplied);
+        }
+        for (const QJsonValue &s : readJson(dir + "/tracos/" + n + ".json").value("strokes").toArray()) f.strokes.push_back(StrokeRec::fromJson(s.toObject()));
+        doc->frames.push_back(std::move(f));
+    }
+    if (doc->frames.isEmpty()) doc->addFrame();
+    doc->clearDirty();
+    doc->history.clear();
+    c.docs[animId] = doc;
+    connect(doc, &AnimDoc::painted, this, [this, doc] { touch(doc); });
+    connect(doc, &AnimDoc::edited, this, [this, doc] { touch(doc); });
+    connect(doc, &AnimDoc::structureChanged, this, [this, doc] { m_structDocs.insert(doc); touch(doc); });
+    connect(doc, &AnimDoc::layersChanged, this, [this, doc] { syncLayers(doc); });
+    return doc;
+}
+
+QString Project::docChar(const AnimDoc *d) const {
+    for (const Character &c : m_chars)
+        for (const AnimDoc *x : c.docs)
+            if (x == d) return c.id;
+    return {};
+}
+
+QString Project::docAnim(const AnimDoc *d) const {
+    for (const Character &c : m_chars)
+        for (auto it = c.docs.begin(); it != c.docs.end(); ++it)
+            if (it.value() == d) return it.key();
+    return {};
+}
+
+void Project::syncLayers(AnimDoc *from) {
+    const QString cid = docChar(from);
+    if (cid.isEmpty()) return;
+    Character &c = m_chars[cid];
+    c.layers = from->layers;
+    for (AnimDoc *d : c.docs)
+        if (d != from) { d->layers = c.layers; d->notifyStructure(); }
+    m_dirtyChars.insert(cid);
+    touch(from);
+}
+
+void Project::touch(AnimDoc *doc) {
+    if (doc) m_dirtyDocs.insert(doc);
+    setStatus("saving");
+    m_timer.start();
+}
+
+QString Project::addCharacter(const QString &name) {
+    if (!isOpen()) return {};
+    const QString id = uniqueSlug(name, m_charOrder);
+    Character c;
+    c.id = id;
+    c.name = name;
+    c.w = m_json.value("canvas").toObject().value("w").toInt(1024);
+    c.h = m_json.value("canvas").toObject().value("h").toInt(1024);
+    c.pivot = QPointF(c.w / 2.0, c.h * 0.9);
+    c.layers = defaultLayers();
+    m_chars[id] = c;
+    m_charOrder << id;
+    QJsonArray arr;
+    for (const QString &s : m_charOrder) arr << s;
+    m_json["characters"] = arr;
+    m_dirtyProject = true;
+    m_dirtyChars.insert(id);
+    addAnimation(id, "Idle");
+    emit changed();
+    return id;
+}
+
+QString Project::addAnimation(const QString &charId, const QString &name) {
+    if (!m_chars.contains(charId)) return {};
+    Character &c = m_chars[charId];
+    const QString id = uniqueSlug(name, c.animations);
+    c.animations << id;
+    c.animNames[id] = name;
+    m_dirtyChars.insert(charId);
+    // cria o documento vazio e já agenda a gravação (cria a pasta e o animacao.json)
+    AnimDoc *doc = new AnimDoc(c.w, c.h);
+    doc->layers = c.layers;
+    doc->name = name;
+    doc->fps = m_json.value("fps").toInt(12);
+    c.docs[id] = doc;
+    connect(doc, &AnimDoc::painted, this, [this, doc] { touch(doc); });
+    connect(doc, &AnimDoc::edited, this, [this, doc] { touch(doc); });
+    connect(doc, &AnimDoc::structureChanged, this, [this, doc] { m_structDocs.insert(doc); touch(doc); });
+    connect(doc, &AnimDoc::layersChanged, this, [this, doc] { syncLayers(doc); });
+    m_structDocs.insert(doc);
+    touch(doc);
+    emit changed();
+    return id;
+}
+
+void Project::renameAnimation(const QString &charId, const QString &animId, const QString &name) {
+    if (!m_chars.contains(charId)) return;
+    Character &c = m_chars[charId];
+    c.animNames[animId] = name;
+    if (AnimDoc *d = c.docs.value(animId)) { d->name = name; m_structDocs.insert(d); touch(d); }
+    else {   // não carregada: carrega só para regravar o nome
+        if (AnimDoc *d2 = animation(charId, animId)) { d2->name = name; m_structDocs.insert(d2); touch(d2); }
+    }
+    emit changed();
+}
+
+void Project::renameCharacter(const QString &charId, const QString &name) {
+    if (!m_chars.contains(charId)) return;
+    m_chars[charId].name = name;
+    m_dirtyChars.insert(charId);
+    setStatus("saving");
+    m_timer.start();
+    emit changed();
+}
+
+void Project::deleteAnimation(const QString &charId, const QString &animId) {
+    if (!m_chars.contains(charId)) return;
+    Character &c = m_chars[charId];
+    c.animations.removeAll(animId);
+    c.animNames.remove(animId);
+    if (AnimDoc *d = c.docs.take(animId)) { m_dirtyDocs.remove(d); m_structDocs.remove(d); d->deleteLater(); }
+    QDir(animDir(charId, animId)).removeRecursively();
+    m_dirtyChars.insert(charId);
+    setStatus("saving");
+    m_timer.start();
+    emit changed();
+}
+
+// ───────── salvar ─────────
+
+void Project::writeProjectJson() { writeAtomic(m_path + "/project.json", pretty(m_json)); }
+
+void Project::writeCharacter(const Character &c) {
+    QJsonArray layers, anims;
+    for (const LayerDef &l : c.layers) layers << l.toJson();
+    for (const QString &a : c.animations) anims << a;
+    QJsonObject o{{"version", 1}, {"name", c.name}, {"canvas", QJsonObject{{"w", c.w}, {"h", c.h}}},
+                  {"pivot", QJsonObject{{"x", c.pivot.x()}, {"y", c.pivot.y()}}}, {"layers", layers}, {"animations", anims}};
+    o["rig"] = c.rig.isUndefined() ? QJsonValue(QJsonValue::Null) : c.rig;
+    writeAtomic(m_path + "/personagens/" + c.id + "/personagem.json", pretty(o));
+}
+
+void Project::saveNow() {
+    m_timer.stop();
+    doSave();
+    QThreadPool::globalInstance()->waitForDone();
+}
+
+void Project::doSave() {
+    if (!isOpen()) return;
+    if (m_dirtyProject) { writeProjectJson(); m_dirtyProject = false; }
+    for (const QString &id : std::as_const(m_dirtyChars))
+        if (m_chars.contains(id)) writeCharacter(m_chars[id]);
+    m_dirtyChars.clear();
+
+    QVector<AnimJob> jobs;
+    for (AnimDoc *doc : std::as_const(m_dirtyDocs)) {
+        const QString cid = docChar(doc), aid = docAnim(doc);
+        if (cid.isEmpty()) continue;
+        AnimJob j;
+        j.dir = animDir(cid, aid);
+        j.all = m_structDocs.contains(doc);
+        j.frameCount = doc->frames.size();
+        QJsonArray fr;
+        for (int i = 0; i < doc->frames.size(); ++i) {
+            const Frame &f = doc->frames[i];
+            QJsonObject fo{{"file", frameName(i)}, {"hold", f.hold}};
+            fo["pivot"] = f.hasPivot ? QJsonValue(QJsonObject{{"x", f.pivot.x()}, {"y", f.pivot.y()}}) : QJsonValue(QJsonValue::Null);
+            fr << fo;
+            if (j.all || doc->dirty().contains(f.uid)) {
+                FrameJob fj;
+                fj.name = frameName(i);
+                fj.composed = QImage(doc->size(), QImage::Format_ARGB32_Premultiplied);
+                composeFrame(*doc, i, QRect(), fj.composed, {true, true});
+                fj.cels = f.cels;
+                QJsonArray ss;
+                for (const StrokeRec &s : f.strokes) ss << s.toJson();
+                fj.strokes = pretty(QJsonObject{{"version", 1}, {"strokes", ss}});
+                j.frames.push_back(std::move(fj));
+            }
+        }
+        for (const LayerDef &l : doc->layers) j.layerIds << l.id;
+        QJsonArray tags;
+        for (const QString &t : doc->tags) tags << t;
+        j.json = pretty(QJsonObject{{"version", 1}, {"name", doc->name}, {"fps", doc->fps}, {"loop", doc->loop}, {"tags", tags}, {"frames", fr}});
+        doc->clearDirty();
+        jobs << std::move(j);
+    }
+    m_dirtyDocs.clear();
+    m_structDocs.clear();
+    if (jobs.isEmpty()) { setStatus(m_error.isEmpty() ? "saved" : "error", m_error); return; }
+    setStatus("saving");
+    // O fio de trabalho grava (PNG é lento); o resultado volta pelo laço de eventos.
+    auto *watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher] {
+        const QString err = watcher->result();
+        if (m_dirtyDocs.isEmpty() || !m_timer.isActive()) setStatus(err.isEmpty() ? "saved" : "error", err);
+        else if (!err.isEmpty()) setStatus("error", err);
+        watcher->deleteLater();
+        if (err.isEmpty() && QDateTime::currentSecsSinceEpoch() - m_lastBackup > 300) backup();
+    });
+    watcher->setFuture(QtConcurrent::run([jobs] {
+        for (const AnimJob &j : jobs) {
+            const QString e = runJob(j);
+            if (!e.isEmpty()) return e;
+        }
+        return QString();
+    }));
+}
+
+void Project::backup() {
+    m_lastBackup = QDateTime::currentSecsSinceEpoch();
+    const QString root = m_path + "/.butureart/backups";
+    const QString dir = root + "/" + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss");
+    QDir().mkpath(dir);
+    QFile::copy(m_path + "/project.json", dir + "/project.json");
+    for (const Character &c : m_chars) {
+        QDir().mkpath(dir + "/personagens/" + c.id);
+        QFile::copy(m_path + "/personagens/" + c.id + "/personagem.json", dir + "/personagens/" + c.id + "/personagem.json");
+        for (const QString &a : c.animations) {
+            QDir().mkpath(dir + "/personagens/" + c.id + "/" + a);
+            QFile::copy(animDir(c.id, a) + "/animacao.json", dir + "/personagens/" + c.id + "/" + a + "/animacao.json");
+        }
+    }
+    QStringList all = QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    while (all.size() > 10) QDir(root + "/" + all.takeFirst()).removeRecursively();
+}

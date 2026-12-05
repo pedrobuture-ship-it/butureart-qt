@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ButureArt
+Comment=One line on what it does
+Exec=butureart %f
+Icon=butureart
+Terminal=false
+Categories=Utility;
+StartupWMClass=butureart

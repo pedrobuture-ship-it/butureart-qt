@@ -1,0 +1,163 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ButureArt
+
+// Editor (centro): abas de documento, barra de caminho (jump bar), canvas com barra de ferramentas e HUD de zoom.
+Rectangle {
+    id: root
+    property var c: ui.c
+    property var app: Window.window
+    property alias canvas: canvas
+    // dentro do PaintCanvas, `editor` é a propriedade dele
+    readonly property var ed: editor
+    color: c.bgEditor
+
+    readonly property var tools: [
+        { id: "brush", label: qsTr("Pincel"), key: "B", icon: "Brush" },
+        { id: "eraser", label: qsTr("Borracha"), key: "E", icon: "Eraser" },
+        { id: "fill", label: qsTr("Balde de tinta"), key: "G", icon: "PaintBucket" },
+        { id: "picker", label: qsTr("Conta-gotas"), key: "I", icon: "Pipette" },
+        { id: "hand", label: qsTr("Mão (mover tela)"), key: "H", icon: "Hand", group: true },
+        { id: "pivot", label: qsTr("Pivô do quadro"), key: "P", icon: "Crosshair" }
+    ]
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+        // abas
+        Rectangle {
+            Layout.fillWidth: true; Layout.preferredHeight: 30; color: c.bgToolbar
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: c.border }
+            Row {
+                anchors.fill: parent
+                Repeater {
+                    model: editor.tabs
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+                        readonly property bool active: index === editor.tabIndex
+                        height: 30; width: Math.min(230, tl.implicitWidth + 44)
+                        color: active ? c.bgEditor : "transparent"
+                        Rectangle { visible: parent.active; width: parent.width; height: 2; color: c.accent }
+                        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: c.border }
+                        Text { id: tl; x: 10; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, 170); text: modelData.title; elide: Text.ElideRight
+                               color: parent.active ? c.text : c.textDim; font.pixelSize: 13 }
+                        Btn { anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter } implicitHeight: 18; implicitWidth: 18
+                              icon: "X"; iconSize: 12; dim: true; opacity: parent.active || hovered ? 0.9 : 0; onClicked: editor.closeTab(index) }
+                        MouseArea { anchors.fill: parent; z: -1; onClicked: editor.activateTab(index); acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                    onPressed: (m) => { if (m.button === Qt.MiddleButton) editor.closeTab(index) } }
+                    }
+                }
+            }
+        }
+        // jump bar
+        Rectangle {
+            Layout.fillWidth: true; Layout.preferredHeight: 26; color: c.bgEditor; clip: true
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: c.border }
+            Row {
+                visible: editor.tabIndex >= 0
+                anchors { fill: parent; leftMargin: 8 }
+                spacing: 2
+                Repeater {
+                    readonly property var tab: editor.tabIndex >= 0 ? editor.tabs[editor.tabIndex] : null
+                    model: tab ? [project.name, qsTr("Personagens"), tab.charName, tab.title, qsTr("Quadro %1").arg(editor.frame + 1)] : []
+                    delegate: Row {
+                        required property string modelData
+                        required property int index
+                        spacing: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        Icon { visible: index > 0; name: "ChevronRight"; size: 11; color: c.textFaint; anchors.verticalCenter: parent.verticalCenter }
+                        Rectangle {
+                            width: seg.implicitWidth + 12; height: 20; radius: 4; color: segMa.containsMouse ? c.bgHover : "transparent"
+                            Text { id: seg; anchors.centerIn: parent; text: modelData; font { pixelSize: 13; weight: index === 4 ? Font.Medium : Font.Normal }
+                                   color: index === 4 ? c.text : c.textDim }
+                            MouseArea { id: segMa; anchors.fill: parent; hoverEnabled: true
+                                onClicked: { if (index === 3) app.openQuick(); else if (index === 4) app.showFrameMenu(parent) } }
+                        }
+                    }
+                }
+            }
+        }
+        // canvas
+        Rectangle {
+            id: wrap
+            Layout.fillWidth: true; Layout.fillHeight: true; color: c.canvasBg; clip: true
+            property int vt: 0
+            Connections { target: canvas; function onViewChanged() { wrap.vt++ } }
+
+            PaintCanvas {
+                id: canvas
+                objectName: "canvas"
+                anchors.fill: parent
+                editor: root.ed
+                visible: root.ed.hasDoc
+            }
+            // contorno do pincel (só transform; o canvas não repinta ao pairar)
+            Rectangle {
+                objectName: "ring"
+                visible: canvas.hovering && canvas.brushLike && editor.hasDoc
+                width: canvas.ringRadius * 2; height: width; radius: width / 2
+                x: canvas.hoverPos.x - width / 2; y: canvas.hoverPos.y - height / 2
+                color: "transparent"; border.color: "#f2ffffff"; border.width: 1
+                Rectangle { anchors.fill: parent; anchors.margins: -1; radius: width / 2; color: "transparent"; border.color: "#b3000000" }
+            }
+            // cruz do pivô do quadro
+            Item {
+                visible: editor.hasDoc && editor.curHasPivot
+                readonly property point p: { const dep = wrap.vt + canvas.zoom; return canvas.docToItem(editor.curPivot.x, editor.curPivot.y) }
+                x: p.x; y: p.y
+                Rectangle { x: -9; y: -0.5; width: 18; height: 1; color: c.warn }
+                Rectangle { x: -0.5; y: -9; width: 1; height: 18; color: c.warn }
+            }
+            // barra de ferramentas flutuante
+            Rectangle {
+                visible: editor.hasDoc
+                x: 10; y: 10; width: 38; height: toolCol.implicitHeight + 8; radius: 10
+                color: Qt.alpha(c.bgToolbar, 0.92); border.color: c.border
+                Column {
+                    id: toolCol
+                    anchors { top: parent.top; topMargin: 4; horizontalCenter: parent.horizontalCenter }
+                    spacing: 2
+                    Repeater {
+                        model: root.tools
+                        delegate: Column {
+                            required property var modelData
+                            spacing: 2
+                            Rectangle { visible: !!modelData.group; width: 22; height: 1; color: c.border; anchors.horizontalCenter: parent.horizontalCenter }
+                            Btn { icon: modelData.icon; iconSize: 17; implicitWidth: 30; implicitHeight: 30; on: editor.tool === modelData.id
+                                  tip: modelData.label + "  (" + modelData.key + ")"; onClicked: editor.tool = modelData.id }
+                        }
+                    }
+                }
+            }
+            // zoom
+            Rectangle {
+                visible: editor.hasDoc
+                x: 10; anchors.bottom: parent.bottom; anchors.bottomMargin: 10
+                width: hud.implicitWidth + 12; height: 30; radius: 8
+                color: Qt.alpha(c.bgToolbar, 0.9); border.color: c.border
+                Row {
+                    id: hud
+                    anchors.centerIn: parent
+                    spacing: 4
+                    Btn { icon: "ZoomOut"; small: true; tip: qsTr("Menos zoom"); onClicked: canvas.zoom = canvas.zoom / 1.25 }
+                    Text { width: 46; height: 22; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                           text: Math.round(canvas.zoom * 100) + "%"; color: c.textDim; font.pixelSize: 12 }
+                    Btn { icon: "ZoomIn"; small: true; tip: qsTr("Mais zoom"); onClicked: canvas.zoom = canvas.zoom * 1.25 }
+                    Btn { icon: "Maximize2"; small: true; tip: qsTr("Ajustar à janela (Home)"); onClicked: canvas.fitView() }
+                    Btn { icon: "RotateCcw"; small: true; tip: qsTr("Zerar a rotação"); onClicked: canvas.viewRotation = 0 }
+                }
+            }
+            // vazio
+            Column {
+                visible: !editor.hasDoc
+                anchors.centerIn: parent
+                spacing: 8
+                Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "Clapperboard"; size: 34; color: c.textFaint; strokeWidth: 1.5 }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Nenhuma animação aberta"); color: c.text; font { pixelSize: 15; weight: Font.Medium } }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Escolha uma animação no navegador ou use Ctrl+Shift+O."); color: c.textDim; font.pixelSize: 13 }
+            }
+        }
+    }
+}

@@ -1,0 +1,32 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="FORMATO.md">FORMATO.md</file>
+        <file alias="Btn.qml">qml/Btn.qml</file>
+        <file alias="Check.qml">qml/Check.qml</file>
+        <file alias="ColorPicker.qml">qml/ColorPicker.qml</file>
+        <file alias="EditorArea.qml">qml/EditorArea.qml</file>
+        <file alias="FieldRow.qml">qml/FieldRow.qml</file>
+        <file alias="Icon.qml">qml/Icon.qml</file>
+        <file alias="Inspector.qml">qml/Inspector.qml</file>
+        <file alias="Label2.qml">qml/Label2.qml</file>
+        <file alias="MenuPop.qml">qml/MenuPop.qml</file>
+        <file alias="Navigator.qml">qml/Navigator.qml</file>
+        <file alias="Pill.qml">qml/Pill.qml</file>
+        <file alias="QuickOpen.qml">qml/QuickOpen.qml</file>
+        <file alias="SectionHeader.qml">qml/SectionHeader.qml</file>
+        <file alias="Seg.qml">qml/Seg.qml</file>
+        <file alias="Sep.qml">qml/Sep.qml</file>
+        <file alias="Sheet.qml">qml/Sheet.qml</file>
+        <file alias="Splitter.qml">qml/Splitter.qml</file>
+        <file alias="Slide.qml">qml/Slide.qml</file>
+        <file alias="TabletDiag.qml">qml/TabletDiag.qml</file>
+        <file alias="Timeline.qml">qml/Timeline.qml</file>
+        <file alias="Toolbar.qml">qml/Toolbar.qml</file>
+        <file alias="Welcome.qml">qml/Welcome.qml</file>
+        <file alias="Workspace.qml">qml/Workspace.qml</file>
+        <file alias="Icons.js">qml/Icons.js</file>
+        <file alias="butureart.svg">../share/butureart.svg</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+    </qresource>
+</RCC>
