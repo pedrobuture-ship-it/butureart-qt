@@ -2,6 +2,18 @@
 
 Data: 2026-12-05. Base: o port nativo (Qt 6 Quick + C++) que já está em `projetoartefinal`.
 
+## Estado (atualizado em 2026-12-05)
+
+**Feito e testado (`bin/test`):**
+- Fase 1 inteira: olhos por contexto (Tela / Papel vegetal / Prévia / Exportação), solo, foco, vistas, grupos, visibilidade por quadro.
+- Fase 2: referências, janela de preview flutuante, ajustes da caneta (botões + curva), girar/espelhar a vista, arrastar quadros.
+- Fase 3: **seleção flutuante** (mover, escalar, girar, espelhar, apagar; tecla S) e **balde em todos os quadros**.
+- Fase 5: exportação (sheet+JSON Aseprite, Godot `.tres`, sequência PNG, GIF, APNG, WebP, MP4, WebM), **caixas por quadro** (ataque, dano, encaixe, evento) no JSON, linha de comando `check`/`export`/`skill install`.
+- Seletor de arquivos pelo xdg-desktop-portal (referências e pasta de exportação).
+
+**Ainda não feito:** mapas e tilesets, ferramentas de rig (warp, laço, ossos, pose, intercalação), biblioteca, laço/varinha mágica, motor de pincel com textura, linha limpa visual, paletas e recolorir, canvas GPU (QRhi), toda a Fase 4 (x-sheet, áudio, região de reprodução, cels vinculados, espaçamento, câmera), direções, troca de paleta, link com o Godot, medir latência com a Wacom real, recuperação de travamento, projetos grandes, atalhos personalizáveis / paleta de comandos / tour, tradução em inglês, pacote (PKGBUILD/Flatpak).
+
+
 ## Onde competir
 
 "Melhor app do mercado" no geral significa bater Clip Studio Paint, Toon Boom Harmony e Krita. Cada um tem mais de 10 anos de desenvolvimento. O ButureArt ganha se for **o melhor app para animar personagens 2D quadro a quadro para jogos**, com uma mesa digitalizadora, no Linux. Hoje ninguém ocupa bem esse espaço:
