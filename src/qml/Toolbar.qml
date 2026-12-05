@@ -84,6 +84,7 @@ Rectangle {
         Btn { icon: "Undo2"; iconSize: 15; enabled: editor.canUndo; tip: editor.undoLabel ? qsTr("Desfazer: %1 (Ctrl+Z)").arg(editor.undoLabel) : qsTr("Desfazer (Ctrl+Z)"); onClicked: editor.undo() }
         Btn { icon: "Redo2"; iconSize: 15; enabled: editor.canRedo; tip: editor.redoLabel ? qsTr("Refazer: %1 (Ctrl+Shift+Z)").arg(editor.redoLabel) : qsTr("Refazer (Ctrl+Shift+Z)"); onClicked: editor.redo() }
         Sep {}
+        Btn { icon: "Clapperboard"; iconSize: 15; tip: qsTr("Prévia flutuante (Ctrl+Shift+V)"); onClicked: app.togglePreview() }
         Btn { icon: "PenTool"; iconSize: 15; tip: qsTr("Ajustes da mesa (caneta)"); onClicked: app.openTablet() }
         Btn {
             icon: ui.mode === "dark" ? "Moon" : ui.mode === "light" ? "Sun" : "Monitor"; iconSize: 15; tip: qsTr("Tema")

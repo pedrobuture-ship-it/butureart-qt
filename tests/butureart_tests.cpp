@@ -1,6 +1,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QPainter>
+#include <QSignalSpy>
 #include <QStyleHints>
 #include <QPointingDevice>
 #include <QStandardPaths>
@@ -25,6 +26,7 @@
 #include "engine/animdoc.h"
 #include "items/framethumbs.h"
 #include "skin.h"
+#include "items/animpreview.h"
 #include "items/paintcanvas.h"
 #include "registertypes.h"
 #include "theme.h"
@@ -848,6 +850,34 @@ private slots:
         r.editor.undo();
         QCOMPARE(r.editor.doc()->frames[0].hold, 2);
         QVERIFY(r.warnings.isEmpty());
+    }
+
+    void previewPlaysPlaybackLayersOnly() {
+        Rig r;
+        AnimDoc *d = r.editor.doc();
+        r.editor.addFrame(-1, -1);
+        fillCel(*d, 0, "rascunho", Qt::red);
+        fillCel(*d, 1, "cor", Qt::green);
+        AnimPreview pv;
+        pv.setEditor(&r.editor);
+        pv.setBackground("dark");
+        QCOMPARE(pv.frame(), 0);
+        pv.setPlaying(false);
+        QSignalSpy spy(&pv, &AnimPreview::frameChanged);
+        pv.setPlaying(true);
+        QVERIFY(spy.wait(500));          // a 12 fps o quadro 2 chega em ~83 ms
+        QCOMPARE(pv.frame(), 1);
+        // o rascunho (só na tela) não entra na prévia; a camada "cor" sim
+        pv.setFollowEditor(true);
+        r.editor.setFrame(0);
+        QCOMPARE(pv.frame(), 0);
+        QImage out(64, 64, QImage::Format_ARGB32_Premultiplied);
+        out.fill(0);
+        pv.setSize(QSizeF(64, 64));
+        QPainter p(&out);
+        pv.paint(&p);
+        p.end();
+        QVERIFY(out.pixelColor(20, 20).red() < 60);   // fundo escuro, sem o vermelho do rascunho
     }
 
     void lockedLayerIgnoresStrokes() {

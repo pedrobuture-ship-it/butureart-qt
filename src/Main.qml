@@ -45,6 +45,7 @@ ApplicationWindow {
     function toast(text) { toastText.text = text; toastBox.opacity = 1; toastTimer.restart() }
     function openQuick() { if (project.isOpen) quickOpen.open() }
     function openTablet() { tabletDiag.open() }
+    function togglePreview() { previewWin.visible = !previewWin.visible; if (previewWin.visible) previewWin.raise() }
     function ask(title, label, initial, okText, cb) {
         promptSheet.title = title; promptLabel.text = label; promptField.text = initial; promptSheet.okText = okText; promptSheet.cb = cb
         promptSheet.open(); promptField.focusAll()
@@ -139,6 +140,7 @@ ApplicationWindow {
 
     // ───────── atalhos ─────────
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+Shift+V"; onActivated: win.togglePreview() }
     Shortcut { sequence: "Ctrl+Alt+1"; onActivated: editor.toggleLayerAt(1) }
     Shortcut { sequence: "Ctrl+Alt+2"; onActivated: editor.toggleLayerAt(2) }
     Shortcut { sequence: "Ctrl+Alt+3"; onActivated: editor.toggleLayerAt(3) }
@@ -205,6 +207,7 @@ ApplicationWindow {
     MenuPop { id: menuPop }
     QuickOpen { id: quickOpen }
     TabletDiag { id: tabletDiag }
+    PreviewWindow { id: previewWin }
 
     Sheet {
         id: promptSheet

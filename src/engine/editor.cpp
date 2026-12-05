@@ -609,7 +609,7 @@ void Editor::stop() {
 void Editor::fillAt(double x, double y) {
     if (!m_doc) return;
     const LayerDef *l = currentLayer();
-    if (!l || l->locked || !l->visible) { emit message("A camada está travada ou escondida"); return; }
+    if (!l || !paintable(*l)) { emit message("A camada está travada ou escondida"); return; }
     const int w = m_doc->width(), h = m_doc->height();
     QVector<uchar> alpha(w * h, 0);
     bool any = false;
