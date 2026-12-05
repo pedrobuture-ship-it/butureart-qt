@@ -3,6 +3,9 @@
 #include <QSettings>
 #include <algorithm>
 
+static void dropEmptyGroups(AnimDoc *d);
+#include <algorithm>
+
 #include "engine/flood.h"
 #include "engine/playback.h"
 #include "project/project.h"
@@ -34,12 +37,14 @@ Editor::~Editor() {
 // ───────── documento e abas ─────────
 
 void Editor::attach(AnimDoc *d) {
+    connect(d, &AnimDoc::displayChanged, this, [this] { emit layersChanged(); });
     connect(d, &AnimDoc::painted, this, [this] { emit framesChanged(); emit historyChanged(); });
     connect(d, &AnimDoc::edited, this, [this] { emit framesChanged(); emit historyChanged(); });
     connect(d, &AnimDoc::structureChanged, this, [this] {
         if (m_doc) m_frame = std::clamp(m_frame, 0, int(m_doc->frames.size()) - 1);
         if (!currentLayer() && m_doc && !m_doc->layers.isEmpty()) m_layerId = m_doc->layers.last().id;
         emit layersChanged();
+        emit hiddenHereChanged();
         emit framesChanged();
         emit historyChanged();
         emit frameChanged();
@@ -60,6 +65,7 @@ void Editor::setDoc(AnimDoc *doc, bool owned) {
     m_frame = 0;
     m_lightbox = -1;
     if (m_doc) {
+        m_doc->focusId = m_focus ? m_layerId : QString();
         attach(m_doc);
         if (!currentLayer() && !m_doc->layers.isEmpty()) m_layerId = m_doc->layers.last().id;
     }
@@ -155,6 +161,7 @@ void Editor::setFrame(int f) {
     if (f == m_frame) return;
     m_frame = f;
     emit frameChanged();
+    emit hiddenHereChanged();
 }
 
 void Editor::step(int delta) {
@@ -167,6 +174,7 @@ void Editor::setLayerId(const QString &id) {
     if (id == m_layerId) return;
     m_layerId = id;
     emit layerChanged();
+    if (m_focus && m_doc) { m_doc->focusId = id; m_doc->notifyDisplay(); }
 }
 
 const LayerDef *Editor::currentLayer() const { return m_doc ? m_doc->layer(m_layerId) : nullptr; }
@@ -300,13 +308,85 @@ void Editor::redo() { if (m_doc) m_doc->history.redo(); }
 
 // ───────── camadas ─────────
 
+static QVariantMap layerMap(const LayerDef &d) {
+    return {{"id", d.id}, {"name", d.name}, {"visible", d.visible}, {"locked", d.locked}, {"opacity", d.opacity},
+            {"blend", d.blend}, {"clip", d.clip}, {"inFinal", d.inFinal}, {"fillRef", d.fillRef},
+            {"showOnion", d.showOnion}, {"showPlayback", d.showPlayback}, {"viewOpacity", d.viewOpacity}, {"group", d.group}};
+}
+
 QVariantList Editor::layers() const {
     QVariantList l;
     if (!m_doc) return l;
-    for (const LayerDef &d : m_doc->layers)
-        l << QVariantMap{{"id", d.id}, {"name", d.name}, {"visible", d.visible}, {"locked", d.locked}, {"opacity", d.opacity},
-                         {"blend", d.blend}, {"clip", d.clip}, {"inFinal", d.inFinal}, {"fillRef", d.fillRef}};
+    for (const LayerDef &d : m_doc->layers) l << layerMap(d);
     return l;
+}
+
+// A lista do painel, de cima para baixo: cabeçalhos de grupo seguidos das camadas deles (a menos que recolhidos).
+QVariantList Editor::layerRows() const {
+    QVariantList rows;
+    if (!m_doc) return rows;
+    const auto &L = m_doc->layers;
+    QSet<QString> seen;
+    for (int i = L.size() - 1; i >= 0; --i) {
+        const LayerDef &l = L[i];
+        const GroupDef *g = m_doc->group(l.group);
+        if (g && !seen.contains(g->id)) {
+            seen.insert(g->id);
+            int n = 0;
+            bool cur = false;
+            for (const LayerDef &x : L)
+                if (x.group == g->id) { ++n; cur |= x.id == m_layerId; }
+            rows << QVariantMap{{"kind", "group"}, {"id", g->id}, {"name", g->name}, {"visible", g->visible}, {"locked", g->locked},
+                                {"opacity", g->opacity}, {"collapsed", g->collapsed}, {"count", n}, {"hasCurrent", cur}};
+        }
+        if (g && g->collapsed) continue;
+        QVariantMap m = layerMap(l);
+        m["kind"] = "layer";
+        m["indent"] = g != nullptr;
+        rows << m;
+    }
+    return rows;
+}
+
+QVariantList Editor::groupList() const {
+    QVariantList l;
+    if (!m_doc) return l;
+    for (const GroupDef &g : m_doc->groups) l << QVariantMap{{"id", g.id}, {"name", g.name}};
+    return l;
+}
+
+QStringList Editor::viewNames() const {
+    QStringList n;
+    if (m_doc)
+        for (const ViewDef &v : m_doc->views) n << v.name;
+    return n;
+}
+
+QStringList Editor::hiddenHere() const {
+    if (!m_doc || m_frame < 0 || m_frame >= m_doc->frames.size()) return {};
+    QStringList l(m_doc->frames[m_frame].hidden.begin(), m_doc->frames[m_frame].hidden.end());
+    l.sort();
+    return l;
+}
+
+bool Editor::paintable(const LayerDef &l) const {
+    if (!m_doc || l.locked) return false;
+    const GroupDef *g = m_doc->group(l.group);
+    if (g && g->locked) return false;
+    if (m_frame >= 0 && m_frame < m_doc->frames.size() && m_doc->frames[m_frame].hidden.contains(l.id)) return false;
+    if (!m_doc->solo.isEmpty()) return l.id == m_doc->solo;
+    return l.visible && (!g || g->visible);
+}
+
+void Editor::setFocusMode(bool v) {
+    if (v == m_focus) return;
+    m_focus = v;
+    if (m_doc) {
+        m_doc->focusId = v ? m_layerId : QString();
+        m_doc->notifyDisplay();
+    } else {
+        emit layersChanged();
+    }
 }
 
 // Uma edição estrutural (camadas/quadros) desfazível: guarda as listas antes e depois (as imagens são compartilhadas).
@@ -315,16 +395,19 @@ void Editor::snapshot(const QString &label, const std::function<void()> &mutate)
     AnimDoc *d = m_doc;
     const auto beforeF = d->frames;
     const auto beforeL = d->layers;
+    const auto beforeG = d->groups;
     const int fb = m_frame;
     const QString lb = m_layerId;
     mutate();
     const auto afterF = d->frames;
     const auto afterL = d->layers;
+    const auto afterG = d->groups;
     const int fa = m_frame;
     const QString la = m_layerId;
-    auto apply = [this, d](const QVector<Frame> &f, const QVector<LayerDef> &l, int fr, const QString &layer) {
+    auto apply = [this, d](const QVector<Frame> &f, const QVector<LayerDef> &l, const QVector<GroupDef> &g, int fr, const QString &layer) {
         d->frames = f;
         d->layers = l;
+        d->groups = g;
         if (d == m_doc) {
             m_frame = std::clamp(fr, 0, int(f.size()) - 1);
             m_layerId = d->layer(layer) ? layer : (l.isEmpty() ? QString() : l.last().id);
@@ -334,8 +417,8 @@ void Editor::snapshot(const QString &label, const std::function<void()> &mutate)
     Command c;
     c.label = label;
     c.bytes = 4096;
-    c.undo = [=] { apply(beforeF, beforeL, fb, lb); };
-    c.redo = [=] { apply(afterF, afterL, fa, la); };
+    c.undo = [=] { apply(beforeF, beforeL, beforeG, fb, lb); };
+    c.redo = [=] { apply(afterF, afterL, afterG, fa, la); };
     d->history.push(std::move(c));
     d->notifyLayers();
 }
@@ -345,7 +428,11 @@ void Editor::setLayerProp(const QString &id, const QString &prop, const QVariant
     const int i = m_doc->layerIndex(id);
     if (i < 0) return;
     LayerDef &l = m_doc->layers[i];
-    if (prop == "visible") l.visible = value.toBool();
+    bool onlyView = false;   // só exibição: não reescreve quadros
+    if (prop == "visible") { l.visible = value.toBool(); onlyView = true; }
+    else if (prop == "showOnion") { l.showOnion = value.toBool(); onlyView = true; }
+    else if (prop == "showPlayback") { l.showPlayback = value.toBool(); onlyView = true; }
+    else if (prop == "viewOpacity") { l.viewOpacity = std::clamp(value.toDouble(), 0.0, 1.0); onlyView = true; }
     else if (prop == "locked") l.locked = value.toBool();
     else if (prop == "opacity") l.opacity = std::clamp(value.toDouble(), 0.0, 1.0);
     else if (prop == "blend") l.blend = value.toString();
@@ -354,7 +441,8 @@ void Editor::setLayerProp(const QString &id, const QString &prop, const QVariant
     else if (prop == "fillRef") l.fillRef = value.toBool();
     else if (prop == "name") l.name = value.toString();
     else return;
-    m_doc->notifyLayers();
+    if (onlyView) m_doc->notifyView();
+    else m_doc->notifyLayers();
 }
 
 void Editor::addLayer(const QString &name) {
@@ -365,6 +453,7 @@ void Editor::addLayer(const QString &name) {
         LayerDef l;
         l.name = name.isEmpty() ? QString("Camada %1").arg(m_doc->layers.size() + 1) : name;
         l.id = Project::uniqueSlug(l.name, ids);
+        if (const LayerDef *cur = m_doc->layer(m_layerId)) l.group = cur->group;   // nasce no mesmo grupo da atual
         const int at = std::max(0, m_doc->layerIndex(m_layerId)) + 1;
         m_doc->layers.insert(at, l);
         m_layerId = l.id;
@@ -378,14 +467,45 @@ void Editor::deleteLayer(const QString &id) {
         m_doc->layers.removeAt(i);
         for (Frame &f : m_doc->frames) f.cels.remove(id);
         if (m_layerId == id) m_layerId = m_doc->layers[std::min(i, int(m_doc->layers.size()) - 1)].id;
+        dropEmptyGroups(m_doc);
     });
 }
 
+// Grupos vazios não existem: some o grupo quando sua última camada sai.
+static void dropEmptyGroups(AnimDoc *d) {
+    for (int i = d->groups.size() - 1; i >= 0; --i) {
+        bool used = false;
+        for (const LayerDef &l : d->layers) used |= l.group == d->groups[i].id;
+        if (!used) d->groups.removeAt(i);
+    }
+}
+
+// [primeira, última] das camadas do grupo (são contíguas); {-1,-1} se não há.
+static QPair<int, int> runOf(const AnimDoc *d, const QString &g) {
+    int a = -1, b = -1;
+    for (int i = 0; i < d->layers.size(); ++i)
+        if (d->layers[i].group == g) { if (a < 0) a = i; b = i; }
+    return {a, b};
+}
+
+// Sobe/desce uma camada. Camada solta salta o grupo inteiro; camada de grupo que passa da borda dele sai do grupo.
 void Editor::moveLayer(const QString &id, int dir) {
-    if (!m_doc) return;
+    if (!m_doc || (dir != 1 && dir != -1)) return;
     const int i = m_doc->layerIndex(id), j = i + dir;
     if (i < 0 || j < 0 || j >= m_doc->layers.size()) return;
-    snapshot("Mover camada", [&] { m_doc->layers.move(i, j); });
+    snapshot("Mover camada", [&] {
+        auto &L = m_doc->layers;
+        if (L[i].group.isEmpty()) {
+            int k = j;
+            if (!L[j].group.isEmpty())
+                while (k + dir >= 0 && k + dir < L.size() && L[k + dir].group == L[j].group) k += dir;
+            L.move(i, k);
+        } else {
+            if (L[j].group != L[i].group) L[i].group.clear();
+            L.move(i, j);
+        }
+        dropEmptyGroups(m_doc);
+    });
 }
 
 void Editor::clearLayer(const QString &id) {
@@ -550,4 +670,202 @@ bool Editor::pickAt(double x, double y) {
     if (c.alpha() == 0) return false;
     setColor(QColor(c.red(), c.green(), c.blue()));
     return true;
+}
+
+// ───────── visibilidade das camadas ─────────
+
+void Editor::soloLayer(const QString &id) {
+    if (!m_doc || !m_doc->layer(id)) return;
+    m_doc->solo = m_doc->solo == id ? QString() : id;
+    m_doc->notifyDisplay();
+}
+
+void Editor::setAllVisible(bool v) {
+    if (!m_doc) return;
+    m_doc->solo.clear();
+    for (LayerDef &l : m_doc->layers) l.visible = v;
+    for (GroupDef &g : m_doc->groups) g.visible = v;
+    m_doc->notifyView();
+}
+
+void Editor::showOnlyLayer(const QString &id) {
+    if (!m_doc || !m_doc->layer(id)) return;
+    m_doc->solo.clear();
+    const QString grp = m_doc->layer(id)->group;
+    for (LayerDef &l : m_doc->layers) l.visible = l.id == id;
+    for (GroupDef &g : m_doc->groups) g.visible = g.id == grp;
+    m_doc->notifyView();
+}
+
+void Editor::invertVisibility() {
+    if (!m_doc) return;
+    m_doc->solo.clear();
+    for (LayerDef &l : m_doc->layers) l.visible = !l.visible;
+    m_doc->notifyView();
+}
+
+void Editor::toggleLayerAt(int n) {
+    if (!m_doc || n < 1 || n > m_doc->layers.size()) return;
+    LayerDef &l = m_doc->layers[m_doc->layers.size() - n];
+    l.visible = !l.visible;
+    m_doc->notifyView();
+}
+
+// ───────── vistas ─────────
+
+void Editor::saveView(const QString &name) {
+    if (!m_doc || name.trimmed().isEmpty()) return;
+    ViewDef v;
+    v.name = name.trimmed();
+    for (const LayerDef &l : m_doc->layers) v.layers.push_back({l.id, l.visible, l.viewOpacity});
+    for (const GroupDef &g : m_doc->groups) v.groups.push_back({g.id, g.visible});
+    for (ViewDef &old : m_doc->views)
+        if (old.name.compare(v.name, Qt::CaseInsensitive) == 0) { old = v; m_doc->notifyView(); return; }
+    m_doc->views.push_back(v);
+    m_doc->notifyView();
+}
+
+void Editor::applyView(int i) {
+    if (!m_doc || i < 0 || i >= m_doc->views.size()) return;
+    const ViewDef v = m_doc->views[i];
+    m_doc->solo.clear();
+    for (const ViewDef::L &e : v.layers) {
+        const int k = m_doc->layerIndex(e.id);
+        if (k < 0) continue;
+        m_doc->layers[k].visible = e.visible;
+        m_doc->layers[k].viewOpacity = e.viewOpacity;
+    }
+    for (const ViewDef::G &e : v.groups) {
+        const int k = m_doc->groupIndex(e.id);
+        if (k >= 0) m_doc->groups[k].visible = e.visible;
+    }
+    m_doc->notifyView();
+}
+
+void Editor::deleteView(int i) {
+    if (!m_doc || i < 0 || i >= m_doc->views.size()) return;
+    m_doc->views.removeAt(i);
+    m_doc->notifyView();
+}
+
+// ───────── grupos ─────────
+
+void Editor::createGroup(const QString &name, const QString &layerId) {
+    if (!m_doc) return;
+    const QString lid = layerId.isEmpty() ? m_layerId : layerId;
+    if (!m_doc->layer(lid)) return;
+    snapshot("Novo grupo", [&] {
+        QStringList ids;
+        for (const GroupDef &g : m_doc->groups) ids << g.id;
+        for (const LayerDef &l : m_doc->layers) ids << l.id;
+        GroupDef g;
+        g.name = name.isEmpty() ? QString("Grupo %1").arg(m_doc->groups.size() + 1) : name;
+        g.id = Project::uniqueSlug(g.name, ids);
+        m_doc->groups.push_back(g);
+        m_doc->layers[m_doc->layerIndex(lid)].group = g.id;
+        dropEmptyGroups(m_doc);
+    });
+}
+
+void Editor::ungroup(const QString &id) {
+    if (!m_doc || !m_doc->group(id)) return;
+    snapshot("Desagrupar", [&] {
+        for (LayerDef &l : m_doc->layers)
+            if (l.group == id) l.group.clear();
+        dropEmptyGroups(m_doc);
+    });
+}
+
+void Editor::setLayerGroup(const QString &layerId, const QString &groupId) {
+    if (!m_doc) return;
+    const int i = m_doc->layerIndex(layerId);
+    if (i < 0 || m_doc->layers[i].group == groupId || (!groupId.isEmpty() && !m_doc->group(groupId))) return;
+    snapshot(groupId.isEmpty() ? "Tirar do grupo" : "Mover para o grupo", [&] {
+        auto &L = m_doc->layers;
+        const QString old = L[i].group;
+        LayerDef me = L.takeAt(i);
+        me.group = groupId;
+        int at;
+        if (!groupId.isEmpty()) {
+            const auto r = runOf(m_doc, groupId);
+            at = r.second >= 0 ? r.second + 1 : i;   // fica no topo do grupo
+        } else {
+            const auto r = runOf(m_doc, old);
+            at = r.second >= 0 ? r.second + 1 : i;   // sai logo acima do grupo
+        }
+        L.insert(std::clamp(at, 0, int(L.size())), me);
+        dropEmptyGroups(m_doc);
+    });
+}
+
+void Editor::setGroupProp(const QString &id, const QString &prop, const QVariant &value) {
+    if (!m_doc) return;
+    const int i = m_doc->groupIndex(id);
+    if (i < 0) return;
+    GroupDef &g = m_doc->groups[i];
+    bool onlyView = false;
+    if (prop == "visible") { g.visible = value.toBool(); onlyView = true; }
+    else if (prop == "collapsed") { g.collapsed = value.toBool(); onlyView = true; }
+    else if (prop == "locked") g.locked = value.toBool();
+    else if (prop == "opacity") g.opacity = std::clamp(value.toDouble(), 0.0, 1.0);
+    else if (prop == "name") g.name = value.toString();
+    else return;
+    if (onlyView) m_doc->notifyView();
+    else m_doc->notifyLayers();
+}
+
+void Editor::moveGroup(const QString &id, int dir) {
+    if (!m_doc || (dir != 1 && dir != -1)) return;
+    const auto r = runOf(m_doc, id);
+    if (r.first < 0) return;
+    auto &L = m_doc->layers;
+    // a unidade vizinha: uma camada solta ou o grupo inteiro
+    const int n = dir > 0 ? r.second + 1 : r.first - 1;
+    if (n < 0 || n >= L.size()) return;
+    int u0 = n, u1 = n;
+    if (!L[n].group.isEmpty()) {
+        const auto o = runOf(m_doc, L[n].group);
+        u0 = o.first;
+        u1 = o.second;
+    }
+    snapshot("Mover grupo", [&] {
+        if (dir > 0) std::rotate(L.begin() + r.first, L.begin() + r.second + 1, L.begin() + u1 + 1);
+        else std::rotate(L.begin() + u0, L.begin() + r.first, L.begin() + r.second + 1);
+    });
+}
+
+// ───────── camada escondida só em certos quadros ─────────
+
+void Editor::setCelHidden(const QString &layerId, bool hidden) {
+    if (!m_doc || !m_doc->layer(layerId) || m_frame >= m_doc->frames.size()) return;
+    snapshot(hidden ? "Esconder camada neste quadro" : "Mostrar camada neste quadro", [&] {
+        Frame &f = m_doc->frames[m_frame];
+        if (hidden) f.hidden.insert(layerId);
+        else f.hidden.remove(layerId);
+        ++f.rev;
+        m_doc->markDirty(m_frame);
+    });
+}
+
+void Editor::showOnlyHere(const QString &layerId) {
+    if (!m_doc || !m_doc->layer(layerId)) return;
+    snapshot("Mostrar camada só neste quadro", [&] {
+        for (int i = 0; i < m_doc->frames.size(); ++i) {
+            Frame &f = m_doc->frames[i];
+            if (i == m_frame) f.hidden.remove(layerId);
+            else f.hidden.insert(layerId);
+            ++f.rev;
+            m_doc->markDirty(i);
+        }
+    });
+}
+
+void Editor::showInAllFrames(const QString &layerId) {
+    if (!m_doc || !m_doc->layer(layerId)) return;
+    snapshot("Mostrar camada em todos os quadros", [&] {
+        for (int i = 0; i < m_doc->frames.size(); ++i) {
+            Frame &f = m_doc->frames[i];
+            if (f.hidden.remove(layerId)) { ++f.rev; m_doc->markDirty(i); }
+        }
+    });
 }

@@ -87,7 +87,7 @@ void PaintCanvas::setEditor(Editor *e) {
         connect(m_editor, &Editor::frameChanged, this, &PaintCanvas::rebuild);
         connect(m_editor, &Editor::brushChanged, this, &PaintCanvas::hoverChanged);
         connect(m_editor, &Editor::onionChanged, this, [this] { buildOnion(); recompose(QRect()); });
-        connect(m_editor, &Editor::layersChanged, this, [this] { recompose(QRect()); });
+        connect(m_editor, &Editor::layersChanged, this, [this] { buildOnion(); recompose(QRect()); });
         connect(m_editor, &Editor::playingChanged, this, [this] { buildOnion(); recompose(QRect()); });
     }
     rebuild();
@@ -140,7 +140,7 @@ void PaintCanvas::buildOnion() {
     auto draw = [&](int idx, const QColor &tint, double alpha) {
         if (idx < 0 || idx >= m_doc->frames.size() || idx == cur) return;
         QImage t(m_doc->size(), QImage::Format_ARGB32_Premultiplied);
-        composeFrame(*m_doc, idx, QRect(), t, {true, false});
+        composeFrame(*m_doc, idx, QRect(), t, {ComposeOpts::Onion});
         QPainter q(&t);
         q.setCompositionMode(QPainter::CompositionMode_SourceIn);
         q.fillRect(t.rect(), tint);
@@ -170,7 +170,7 @@ void PaintCanvas::blendDisplay(const QRect &rect) {
 }
 
 void PaintCanvas::composeLive(int frame, const QRect &r) {
-    composeFrame(*m_doc, frame, r, m_frameImg);
+    composeFrame(*m_doc, frame, r, m_frameImg, {m_editor && m_editor->playing() ? ComposeOpts::Playback : ComposeOpts::Screen});
     blendDisplay(r);
 }
 
@@ -418,7 +418,7 @@ void PaintCanvas::begin(const QPointF &ip, double pressure, Mode mode) {
         return;
     }
     const LayerDef *l = m_editor->currentLayer();
-    if (!l || l->locked || !l->visible) { m_mode = Mode::Pan; return; }   // camada travada: ignora o traço (sem mover a tela)
+    if (!l || !m_editor->paintable(*l)) { m_mode = Mode::Pan; return; }   // camada travada: ignora o traço (sem mover a tela)
     m_frameAtStroke = m_editor->frame();
     m_stroke = std::make_unique<StrokeSession>(m_doc, m_frameAtStroke, *l, m_editor->currentBrush(), m_editor->color(),
                                                mode == Mode::Erase, 0, m_editor->smoothing(), m_zoom);

@@ -17,9 +17,36 @@ struct LayerDef {
     bool clip = false;          // recorta pela camada normal abaixo
     bool inFinal = true;        // entra no PNG final?
     bool fillRef = false;       // parede do balde
+    // Onde a camada aparece (além de `visible` = tela e `inFinal` = exportação):
+    bool showOnion = true;      // papel vegetal
+    bool showPlayback = true;   // reprodução
+    double viewOpacity = 1;     // opacidade só de exibição na tela (não afeta PNG nem reprodução)
+    QString group;              // id do grupo ("" = fora de grupos); as camadas de um grupo são contíguas
 
     QJsonObject toJson() const;
     static LayerDef fromJson(const QJsonObject &o);
+};
+
+// Pasta de camadas: olho, bloqueio e opacidade próprios.
+struct GroupDef {
+    QString id, name;
+    bool visible = true, locked = false, collapsed = false;
+    double opacity = 1;
+
+    QJsonObject toJson() const;
+    static GroupDef fromJson(const QJsonObject &o);
+};
+
+// Vista: combinação de visibilidade e opacidade de exibição, com nome (F1..F4).
+struct ViewDef {
+    struct L { QString id; bool visible = true; double viewOpacity = 1; };
+    struct G { QString id; bool visible = true; };
+    QString name;
+    QVector<L> layers;
+    QVector<G> groups;
+
+    QJsonObject toJson() const;
+    static ViewDef fromJson(const QJsonObject &o);
 };
 
 QVector<LayerDef> defaultLayers();

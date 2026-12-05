@@ -1,5 +1,7 @@
 #include <QDir>
 #include <QDirIterator>
+#include <QPainter>
+#include <QStyleHints>
 #include <QPointingDevice>
 #include <QStandardPaths>
 #include <QTabletEvent>
@@ -325,6 +327,225 @@ private slots:
         QCOMPARE(qAlpha(im.pixel(100, 20)), 0);
     }
 
+    // ───── visibilidade das camadas ─────
+
+    // Uma animação com tinta de uma cor em cada camada, para ver quem aparece em cada contexto.
+    static QImage composeCtx(const AnimDoc &d, ComposeOpts::Ctx ctx, int frame = 0) {
+        QImage img(d.size(), QImage::Format_ARGB32_Premultiplied);
+        composeFrame(d, frame, QRect(), img, {ctx});
+        return img;
+    }
+    static void fillCel(AnimDoc &d, int frame, const QString &layer, QColor c) {
+        QImage &im = d.ensureCel(frame, layer);
+        QPainter p(&im);
+        p.fillRect(QRect(10, 10, 20, 20), c);
+    }
+
+    void layersAppearPerContext() {
+        AnimDoc d(64, 64);
+        fillCel(d, 0, "rascunho", Qt::red);
+        fillCel(d, 0, "cor", Qt::green);
+        // rascunho: só na tela; as outras: em todo lugar
+        QVERIFY(!d.layer("rascunho")->showOnion && !d.layer("rascunho")->showPlayback && !d.layer("rascunho")->inFinal);
+        // a camada "cor" cobre o rascunho na mesma área: some o verde para ver o vermelho
+        d.layers[d.layerIndex("cor")].visible = false;
+        QCOMPARE(composeCtx(d, ComposeOpts::Screen).pixelColor(15, 15).red() > 100, true);        // tela: rascunho aparece
+        QCOMPARE(composeCtx(d, ComposeOpts::Onion).pixelColor(15, 15).alpha(), 0);                 // papel vegetal: não
+        QCOMPARE(composeCtx(d, ComposeOpts::Playback).pixelColor(15, 15).green() > 200, true);     // reprodução: "cor" aparece mesmo com o olho fechado
+        QCOMPARE(composeCtx(d, ComposeOpts::Playback).pixelColor(15, 15).red(), 0);                // e o rascunho não
+        QCOMPARE(composeCtx(d, ComposeOpts::Export).pixelColor(15, 15).green() > 200, true);       // exportação ignora o olho
+        // chaves independentes
+        d.layers[d.layerIndex("rascunho")].showPlayback = true;
+        QCOMPARE(composeCtx(d, ComposeOpts::Playback).pixelColor(15, 15).alpha() > 0, true);
+        d.layers[d.layerIndex("cor")].visible = true;
+        d.layers[d.layerIndex("cor")].viewOpacity = 0.25;                                          // só exibição
+        QVERIFY(composeCtx(d, ComposeOpts::Screen).pixelColor(15, 15).alpha() < composeCtx(d, ComposeOpts::Export).pixelColor(15, 15).alpha());
+        QCOMPARE(composeCtx(d, ComposeOpts::Export).pixelColor(15, 15).green() > 200, true);
+    }
+
+    void oldProjectsGetSensibleContextDefaults() {
+        const LayerDef a = LayerDef::fromJson({{"id", "x"}, {"inFinal", false}});
+        QVERIFY(!a.showOnion && !a.showPlayback);
+        const LayerDef b = LayerDef::fromJson({{"id", "y"}});
+        QVERIFY(b.showOnion && b.showPlayback && b.viewOpacity == 1 && b.group.isEmpty());
+        // salvar e ler de volta mantém os campos novos
+        LayerDef c;
+        c.id = "z"; c.showOnion = false; c.showPlayback = true; c.viewOpacity = 0.4; c.group = "g1";
+        const LayerDef d = LayerDef::fromJson(c.toJson());
+        QVERIFY(!d.showOnion && d.showPlayback && qFuzzyCompare(d.viewOpacity, 0.4) && d.group == "g1");
+        // e o app antigo continua achando os campos que ele conhece
+        const QJsonObject o = c.toJson();
+        QVERIFY(o.contains("visible") && o.contains("inFinal") && o.contains("opacity") && o.contains("blend"));
+    }
+
+    void soloShowOnlyInvertAndViews() {
+        Rig r;
+        AnimDoc *d = r.editor.doc();
+        fillCel(*d, 0, "cor", Qt::green);
+        fillCel(*d, 0, "linha", Qt::blue);
+        r.editor.soloLayer("cor");
+        QCOMPARE(r.editor.solo(), QString("cor"));
+        QCOMPARE(composeCtx(*d, ComposeOpts::Screen).pixelColor(15, 15).green() > 200, true);
+        QCOMPARE(composeCtx(*d, ComposeOpts::Screen).pixelColor(15, 15).blue(), 0);
+        QVERIFY(!r.editor.paintable(*d->layer("linha")) && r.editor.paintable(*d->layer("cor")));
+        r.editor.soloLayer("cor");   // de novo: volta ao que era
+        QVERIFY(r.editor.solo().isEmpty());
+        QCOMPARE(composeCtx(*d, ComposeOpts::Screen).pixelColor(15, 15).blue() > 200, true);
+
+        r.editor.showOnlyLayer("cor");
+        QVERIFY(d->layer("cor")->visible && !d->layer("linha")->visible && !d->layer("rascunho")->visible);
+        r.editor.saveView("Só cor");
+        r.editor.setAllVisible(true);
+        for (const LayerDef &l : d->layers) QVERIFY(l.visible);
+        r.editor.invertVisibility();
+        for (const LayerDef &l : d->layers) QVERIFY(!l.visible);
+        r.editor.applyView(0);
+        QVERIFY(d->layer("cor")->visible && !d->layer("linha")->visible);
+        r.editor.saveView("só cor");                       // mesmo nome: substitui
+        QCOMPARE(r.editor.viewNames().size(), 1);
+        r.editor.toggleLayerAt(1);                          // 1 = a de cima (linha)
+        QVERIFY(d->layer("linha")->visible);
+        r.editor.deleteView(0);
+        QVERIFY(r.editor.viewNames().isEmpty());
+        // destaque: as outras camadas ficam fracas na tela, mas não na exportação
+        r.editor.setAllVisible(true);
+        r.editor.setLayerId("cor");
+        r.editor.setFocusMode(true);
+        const int dimmed = composeCtx(*d, ComposeOpts::Screen).pixelColor(15, 15).blue();
+        QCOMPARE(composeCtx(*d, ComposeOpts::Export).pixelColor(15, 15).blue() > 200, true);
+        r.editor.setFocusMode(false);
+        QVERIFY(dimmed < composeCtx(*d, ComposeOpts::Screen).pixelColor(15, 15).blue());
+    }
+
+    static bool contiguous(const AnimDoc &d) {
+        QSet<QString> closed;
+        QString cur;
+        for (const LayerDef &l : d.layers) {
+            if (l.group != cur) {
+                if (!cur.isEmpty()) closed.insert(cur);
+                if (!l.group.isEmpty() && closed.contains(l.group)) return false;
+                cur = l.group;
+            }
+        }
+        return true;
+    }
+
+    void groupsComposeMoveAndUndo() {
+        Rig r;
+        AnimDoc *d = r.editor.doc();
+        r.editor.setLayerId("cor");
+        r.editor.createGroup("Cabelo");
+        QCOMPARE(d->groups.size(), 1);
+        const QString g = d->groups[0].id;
+        QCOMPARE(d->layer("cor")->group, g);
+        r.editor.setLayerGroup("sombra", g);
+        QVERIFY(contiguous(*d));
+        QCOMPARE(d->layer("sombra")->group, g);
+        QCOMPARE(r.editor.layerRows().size(), 5);   // 4 camadas + 1 cabeçalho
+        // opacidade e olho do grupo
+        fillCel(*d, 0, "cor", Qt::green);
+        r.editor.setGroupProp(g, "opacity", 0.5);
+        const int a = composeCtx(*d, ComposeOpts::Screen).pixelColor(15, 15).alpha();
+        QVERIFY(a > 100 && a < 160);
+        QCOMPARE(composeCtx(*d, ComposeOpts::Export).pixelColor(15, 15).alpha() > 100, true);   // a exportação também usa a opacidade real
+        r.editor.setGroupProp(g, "visible", false);
+        QCOMPARE(composeCtx(*d, ComposeOpts::Screen).pixelColor(15, 15).alpha(), 0);
+        QVERIFY(composeCtx(*d, ComposeOpts::Export).pixelColor(15, 15).alpha() > 0);              // exportação ignora o olho
+        QVERIFY(!r.editor.paintable(*d->layer("cor")));
+        r.editor.setGroupProp(g, "visible", true);
+        r.editor.setGroupProp(g, "locked", true);
+        QVERIFY(!r.editor.paintable(*d->layer("sombra")));
+        r.editor.setGroupProp(g, "locked", false);
+        r.editor.setGroupProp(g, "collapsed", true);
+        QCOMPARE(r.editor.layerRows().size(), 3);   // as camadas do grupo somem da lista
+        r.editor.setGroupProp(g, "collapsed", false);
+
+        // mover: camada solta salta o grupo inteiro; camada do grupo que passa da borda sai dele
+        r.editor.moveLayer("linha", -1);
+        QVERIFY(contiguous(*d));
+        QCOMPARE(d->layers[d->layers.size() - 1].id, QString("sombra") == d->layers.last().id ? QString("sombra") : d->layers.last().id);
+        for (int i = 0; i < 6; ++i) r.editor.moveLayer("linha", 1);
+        QVERIFY(contiguous(*d));
+        r.editor.moveGroup(g, 1);
+        QVERIFY(contiguous(*d));
+        r.editor.moveGroup(g, -1);
+        QVERIFY(contiguous(*d));
+        const QString grp = d->layer("sombra")->group;
+        r.editor.setLayerGroup("sombra", {});
+        QVERIFY(d->layer("sombra")->group.isEmpty() && contiguous(*d));
+        QCOMPARE(d->groups.size(), 1);                     // "cor" ainda está nele
+        r.editor.ungroup(grp);
+        QVERIFY(d->groups.isEmpty());
+        // desfazer volta ao grupo
+        r.editor.undo();
+        QCOMPARE(d->groups.size(), 1);
+        QCOMPARE(d->layer("cor")->group, grp);
+        r.editor.undo();
+        QVERIFY(contiguous(*d));
+    }
+
+    void layerHiddenOnlyInSomeFrames() {
+        Rig r;
+        AnimDoc *d = r.editor.doc();
+        r.editor.addFrame(-1, -1);
+        fillCel(*d, 0, "linha", Qt::blue);
+        fillCel(*d, 1, "linha", Qt::blue);
+        r.editor.setFrame(1);
+        r.editor.setCelHidden("linha", true);
+        QCOMPARE(r.editor.hiddenHere(), QStringList{"linha"});
+        QCOMPARE(composeCtx(*d, ComposeOpts::Screen, 1).pixelColor(15, 15).alpha(), 0);
+        QCOMPARE(composeCtx(*d, ComposeOpts::Export, 1).pixelColor(15, 15).alpha(), 0);   // vale em todo contexto
+        QVERIFY(composeCtx(*d, ComposeOpts::Screen, 0).pixelColor(15, 15).alpha() > 200);
+        QVERIFY(!r.editor.paintable(*d->layer("linha")));
+        r.editor.setFrame(0);
+        QVERIFY(r.editor.hiddenHere().isEmpty());
+        r.editor.showOnlyHere("linha");
+        QVERIFY(d->frames[1].hidden.contains("linha") && !d->frames[0].hidden.contains("linha"));
+        r.editor.showInAllFrames("linha");
+        QVERIFY(d->frames[1].hidden.isEmpty());
+        r.editor.undo();
+        QVERIFY(d->frames[1].hidden.contains("linha"));
+    }
+
+    void layerVisibilitySurvivesSaveAndReopen() {
+        QTemporaryDir dir;
+        qputenv("BUTUREART_HOME", dir.path().toUtf8());
+        QString path;
+        {
+            Project p;
+            QVERIFY(p.createProject("Vis", 128, 128));
+            path = p.path();
+            p.addCharacter("Herói");
+            Editor e(&p);
+            e.openAnim("heroi", "idle");
+            e.addFrame(-1, -1);
+            e.setLayerId("cor");
+            e.createGroup("Cabelo");
+            e.setGroupProp(e.doc()->groups[0].id, "opacity", 0.6);
+            e.setLayerProp("linha", "viewOpacity", 0.3);
+            e.setLayerProp("rascunho", "showPlayback", true);
+            e.setLayerProp("cor", "showOnion", false);
+            e.showOnlyLayer("cor");
+            e.saveView("Só cor");
+            e.setFrame(1);
+            e.setCelHidden("cor", true);
+            p.saveNow();
+        }
+        Project q;
+        QVERIFY(q.openProject(path));
+        AnimDoc *d = q.animation("heroi", "idle");
+        QVERIFY(d);
+        QCOMPARE(d->groups.size(), 1);
+        QVERIFY(qFuzzyCompare(d->groups[0].opacity, 0.6));
+        QCOMPARE(d->layer("cor")->group, d->groups[0].id);
+        QVERIFY(qFuzzyCompare(d->layer("linha")->viewOpacity, 0.3));
+        QVERIFY(d->layer("rascunho")->showPlayback && !d->layer("cor")->showOnion);
+        QCOMPARE(d->views.size(), 1);
+        QCOMPARE(d->views[0].name, QString("Só cor"));
+        QVERIFY(d->frames[1].hidden.contains("cor") && d->frames[0].hidden.isEmpty());
+        QVERIFY(!d->layer("linha")->visible);   // a vista aplicada ficou salva como estado atual
+    }
+
     void stampsFollowPressure() {
         const BrushDef ink = defaultBrushes()[1];
         QVERIFY(dynamics(ink, 1).radius > dynamics(ink, 0.1).radius * 3);
@@ -459,6 +680,13 @@ private slots:
         r.stroke(300, 500, 600, 0.5, 0.5, {}, 40);
         r.editor.addFrame(-1, 0);
         r.editor.setHold(1, 3);
+        r.editor.setLayerId("cor");
+        r.editor.createGroup("Cabelo");
+        r.editor.setLayerGroup("sombra", r.editor.doc()->groups[0].id);
+        r.editor.setLayerProp("rascunho", "visible", false);
+        r.editor.setCelHidden("linha", true);
+        r.editor.saveView("Só linha");
+        r.editor.setLayerId("sombra");
         QTest::qWait(200);
         auto *insp = findItem(r.window->contentItem(), "inspector");
         QVERIFY(insp);
@@ -472,6 +700,47 @@ private slots:
         nav->setProperty("pane", "anims");
         QTest::qWait(200);
         r.window->grabWindow().save(out + "/anims.png");
+    }
+
+    void eyesToggleDragAndSolo() {
+        Rig r;
+        QVERIFY(r.ready());
+        r.window->resize(1280, 800);
+        auto *insp = findItem(r.window->contentItem(), "inspector");
+        QVERIFY(insp);
+        insp->setProperty("pane", "layers");
+        QTest::qWait(300);
+        auto eye = [&](const QString &id) -> QPointF {
+            QQuickItem *it = findItem(r.window->contentItem(), ("eye-" + id).toUtf8());
+            return it ? it->mapToScene(QPointF(it->width() / 2, it->height() / 2)) : QPointF();
+        };
+        AnimDoc *d = r.editor.doc();
+        // clique simples
+        QTest::mouseClick(r.window, Qt::LeftButton, {}, eye("cor").toPoint());
+        QVERIFY(!d->layer("cor")->visible);
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);   // não vira duplo clique
+        QTest::mouseClick(r.window, Qt::LeftButton, {}, eye("cor").toPoint());
+        QVERIFY(d->layer("cor")->visible);
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+        // arrastar de cima para baixo aplica o mesmo valor a todas as linhas atravessadas
+        const QPoint from = eye("linha").toPoint(), to = eye("cor").toPoint();
+        QTest::mousePress(r.window, Qt::LeftButton, {}, from);
+        for (int i = 1; i <= 10; ++i) {
+            const QPointF pt = from + (to - from) * i / 10;
+            QMouseEvent mv(QEvent::MouseMove, pt, r.window->mapToGlobal(pt), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(r.window, &mv);
+        }
+        QTest::mouseRelease(r.window, Qt::LeftButton, {}, to);
+        QVERIFY(!d->layer("linha")->visible && !d->layer("sombra")->visible && !d->layer("cor")->visible);
+        QVERIFY(d->layer("rascunho")->visible);
+        // Alt+clique = solo, de novo = volta
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+        QTest::mouseClick(r.window, Qt::LeftButton, Qt::AltModifier, eye("sombra").toPoint());
+        QCOMPARE(r.editor.solo(), QString("sombra"));
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+        QTest::mouseClick(r.window, Qt::LeftButton, Qt::AltModifier, eye("sombra").toPoint());
+        QVERIFY(r.editor.solo().isEmpty());
+        QVERIFY(r.warnings.isEmpty());
     }
 
     void lockedLayerIgnoresStrokes() {

@@ -11,7 +11,7 @@ QImage FrameThumbs::requestImage(const QString &id, QSize *size, const QSize &re
     out.fill(Qt::transparent);
     if (doc && i >= 0 && i < doc->frames.size()) {
         QImage full(doc->size(), QImage::Format_ARGB32_Premultiplied);
-        composeFrame(*doc, i, QRect(), full, {true, false});
+        composeFrame(*doc, i, QRect(), full, {ComposeOpts::Export});
         const QImage scaled = full.scaled(out.size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
         QPainter p(&out);
         p.drawImage((out.width() - scaled.width()) / 2, (out.height() - scaled.height()) / 2, scaled);

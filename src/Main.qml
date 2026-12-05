@@ -139,6 +139,21 @@ ApplicationWindow {
 
     // ───────── atalhos ─────────
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+Alt+1"; onActivated: editor.toggleLayerAt(1) }
+    Shortcut { sequence: "Ctrl+Alt+2"; onActivated: editor.toggleLayerAt(2) }
+    Shortcut { sequence: "Ctrl+Alt+3"; onActivated: editor.toggleLayerAt(3) }
+    Shortcut { sequence: "Ctrl+Alt+4"; onActivated: editor.toggleLayerAt(4) }
+    Shortcut { sequence: "Ctrl+Alt+5"; onActivated: editor.toggleLayerAt(5) }
+    Shortcut { sequence: "Ctrl+Alt+6"; onActivated: editor.toggleLayerAt(6) }
+    Shortcut { sequence: "Ctrl+Alt+7"; onActivated: editor.toggleLayerAt(7) }
+    Shortcut { sequence: "Ctrl+Alt+8"; onActivated: editor.toggleLayerAt(8) }
+    Shortcut { sequence: "Ctrl+Alt+9"; onActivated: editor.toggleLayerAt(9) }
+    Shortcut { sequence: "F1"; onActivated: editor.applyView(0) }
+    Shortcut { sequence: "F2"; onActivated: editor.applyView(1) }
+    Shortcut { sequence: "F3"; onActivated: editor.applyView(2) }
+    Shortcut { sequence: "F4"; onActivated: editor.applyView(3) }
+    Shortcut { sequence: "Ctrl+Shift+H"; onActivated: editor.focusMode = !editor.focusMode }
+
     Shortcut { sequence: "Ctrl+S"; onActivated: project.saveNow() }
     Shortcut { sequences: [StandardKey.Undo]; onActivated: editor.undo() }
     Shortcut { sequences: [StandardKey.Redo, "Ctrl+Y"]; onActivated: editor.redo() }

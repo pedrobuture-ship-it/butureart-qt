@@ -157,6 +157,8 @@ void Project::load() {
         c.h = o.value("canvas").toObject().value("h").toInt(m_json.value("canvas").toObject().value("h").toInt(1024));
         c.pivot = QPointF(o.value("pivot").toObject().value("x").toDouble(c.w / 2.0), o.value("pivot").toObject().value("y").toDouble(c.h * 0.9));
         for (const QJsonValue &l : o.value("layers").toArray()) c.layers.push_back(LayerDef::fromJson(l.toObject()));
+        for (const QJsonValue &g : o.value("groups").toArray()) c.groups.push_back(GroupDef::fromJson(g.toObject()));
+        for (const QJsonValue &v : o.value("views").toArray()) c.views.push_back(ViewDef::fromJson(v.toObject()));
         if (c.layers.isEmpty()) c.layers = defaultLayers();
         for (const QJsonValue &a : o.value("animations").toArray()) {
             c.animations << a.toString();
@@ -262,6 +264,8 @@ AnimDoc *Project::loadAnim(Character &c, const QString &animId) {
     const QJsonObject o = readJson(dir + "/animacao.json");
     auto *doc = new AnimDoc(c.w, c.h);
     doc->layers = c.layers;
+    doc->groups = c.groups;
+    doc->views = c.views;
     doc->frames.clear();
     doc->name = o.value("name").toString(animId);
     doc->fps = std::clamp(o.value("fps").toInt(12), 1, 60);
@@ -277,6 +281,7 @@ AnimDoc *Project::loadAnim(Character &c, const QString &animId) {
             f.hasPivot = true;
             f.pivot = QPointF(fo.value("pivot").toObject().value("x").toDouble(), fo.value("pivot").toObject().value("y").toDouble());
         }
+        for (const QJsonValue &h : fo.value("hidden").toArray()) f.hidden.insert(h.toString());
         const QString n = frameName(i);
         for (const LayerDef &l : c.layers) {
             QImage img(dir + "/camadas/" + n + "/" + l.id + ".png");
@@ -323,8 +328,15 @@ void Project::syncLayers(AnimDoc *from) {
     if (cid.isEmpty()) return;
     Character &c = m_chars[cid];
     c.layers = from->layers;
+    c.groups = from->groups;
+    c.views = from->views;
     for (AnimDoc *d : c.docs)
-        if (d != from) { d->layers = c.layers; d->notifyStructure(); }
+        if (d != from) {
+            d->layers = c.layers;
+            d->groups = c.groups;
+            d->views = c.views;
+            d->notifyStructure();
+        }
     m_dirtyChars.insert(cid);
     touch(from);
 }
@@ -367,6 +379,8 @@ QString Project::addAnimation(const QString &charId, const QString &name) {
     // cria o documento vazio e já agenda a gravação (cria a pasta e o animacao.json)
     AnimDoc *doc = new AnimDoc(c.w, c.h);
     doc->layers = c.layers;
+    doc->groups = c.groups;
+    doc->views = c.views;
     doc->name = name;
     doc->fps = m_json.value("fps").toInt(12);
     c.docs[id] = doc;
@@ -418,11 +432,15 @@ void Project::deleteAnimation(const QString &charId, const QString &animId) {
 void Project::writeProjectJson() { writeAtomic(m_path + "/project.json", pretty(m_json)); }
 
 void Project::writeCharacter(const Character &c) {
-    QJsonArray layers, anims;
+    QJsonArray layers, anims, groups, views;
     for (const LayerDef &l : c.layers) layers << l.toJson();
+    for (const GroupDef &g : c.groups) groups << g.toJson();
+    for (const ViewDef &v : c.views) views << v.toJson();
     for (const QString &a : c.animations) anims << a;
     QJsonObject o{{"version", 1}, {"name", c.name}, {"canvas", QJsonObject{{"w", c.w}, {"h", c.h}}},
                   {"pivot", QJsonObject{{"x", c.pivot.x()}, {"y", c.pivot.y()}}}, {"layers", layers}, {"animations", anims}};
+    if (!groups.isEmpty()) o["groups"] = groups;
+    if (!views.isEmpty()) o["views"] = views;
     o["rig"] = c.rig.isUndefined() ? QJsonValue(QJsonValue::Null) : c.rig;
     writeAtomic(m_path + "/personagens/" + c.id + "/personagem.json", pretty(o));
 }
@@ -452,13 +470,18 @@ void Project::doSave() {
         for (int i = 0; i < doc->frames.size(); ++i) {
             const Frame &f = doc->frames[i];
             QJsonObject fo{{"file", frameName(i)}, {"hold", f.hold}};
+            if (!f.hidden.isEmpty()) {
+                QStringList hs(f.hidden.begin(), f.hidden.end());
+                hs.sort();
+                fo["hidden"] = QJsonArray::fromStringList(hs);
+            }
             fo["pivot"] = f.hasPivot ? QJsonValue(QJsonObject{{"x", f.pivot.x()}, {"y", f.pivot.y()}}) : QJsonValue(QJsonValue::Null);
             fr << fo;
             if (j.all || doc->dirty().contains(f.uid)) {
                 FrameJob fj;
                 fj.name = frameName(i);
                 fj.composed = QImage(doc->size(), QImage::Format_ARGB32_Premultiplied);
-                composeFrame(*doc, i, QRect(), fj.composed, {true, true});
+                composeFrame(*doc, i, QRect(), fj.composed, {ComposeOpts::Export});
                 fj.cels = f.cels;
                 QJsonArray ss;
                 for (const StrokeRec &s : f.strokes) ss << s.toJson();

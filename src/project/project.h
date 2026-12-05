@@ -15,6 +15,8 @@ struct Character {
     int w = 1024, h = 1024;
     QPointF pivot{512, 922};
     QVector<LayerDef> layers;
+    QVector<GroupDef> groups;
+    QVector<ViewDef> views;
     QStringList animations;
     QJsonValue rig;                     // preservado como está até o rig ser portado
     QMap<QString, AnimDoc *> docs;      // animações abertas (carregadas sob demanda)

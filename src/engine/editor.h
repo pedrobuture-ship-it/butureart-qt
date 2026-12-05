@@ -38,6 +38,12 @@ class Editor : public QObject {
     Q_PROPERTY(PenMonitor *pen READ pen CONSTANT)
     Q_PROPERTY(QVariantList brushes READ brushList CONSTANT)
     Q_PROPERTY(QVariantList layers READ layers NOTIFY layersChanged)
+    Q_PROPERTY(QVariantList layerRows READ layerRows NOTIFY layersChanged)
+    Q_PROPERTY(QVariantList groups READ groupList NOTIFY layersChanged)
+    Q_PROPERTY(QStringList views READ viewNames NOTIFY layersChanged)
+    Q_PROPERTY(QString solo READ solo NOTIFY layersChanged)
+    Q_PROPERTY(bool focusMode READ focusMode WRITE setFocusMode NOTIFY layersChanged)
+    Q_PROPERTY(QStringList hiddenHere READ hiddenHere NOTIFY hiddenHereChanged)
     Q_PROPERTY(QVariantList frames READ frames NOTIFY framesChanged)
     Q_PROPERTY(QVariantList tabs READ tabs NOTIFY tabsChanged)
     Q_PROPERTY(int tabIndex READ tabIndex NOTIFY tabsChanged)
@@ -92,6 +98,15 @@ public:
     PenMonitor *pen() { return &m_pen; }
     QVariantList brushList() const;
     QVariantList layers() const;
+    QVariantList layerRows() const;
+    QVariantList groupList() const;
+    QStringList viewNames() const;
+    QString solo() const { return m_doc ? m_doc->solo : QString(); }
+    bool focusMode() const { return m_focus; }
+    void setFocusMode(bool v);
+    QStringList hiddenHere() const;
+    // pode desenhar nesta camada? (visível na tela, sem bloqueio na camada nem no grupo, não escondida neste quadro)
+    bool paintable(const LayerDef &l) const;
     QVariantList frames() const;
     QVariantList tabs() const;
     int tabIndex() const { return m_tab; }
@@ -131,6 +146,27 @@ public:
     Q_INVOKABLE void activateTab(int i);
     Q_INVOKABLE void closeAll();
 
+    // camadas: visibilidade
+    Q_INVOKABLE void soloLayer(const QString &id);                 // Alt+clique no olho
+    Q_INVOKABLE void setAllVisible(bool v);
+    Q_INVOKABLE void showOnlyLayer(const QString &id);             // esconde as outras
+    Q_INVOKABLE void invertVisibility();
+    Q_INVOKABLE void toggleLayerAt(int n);                         // 1 = a de cima
+    // vistas (conjuntos salvos de visibilidade)
+    Q_INVOKABLE void saveView(const QString &name);
+    Q_INVOKABLE void applyView(int i);
+    Q_INVOKABLE void deleteView(int i);
+    // grupos
+    Q_INVOKABLE void createGroup(const QString &name = {}, const QString &layerId = {});
+    Q_INVOKABLE void ungroup(const QString &id);
+    Q_INVOKABLE void setLayerGroup(const QString &layerId, const QString &groupId);
+    Q_INVOKABLE void setGroupProp(const QString &id, const QString &prop, const QVariant &value);
+    Q_INVOKABLE void moveGroup(const QString &id, int dir);
+    // camada escondida só em certos quadros
+    Q_INVOKABLE void setCelHidden(const QString &layerId, bool hidden);
+    Q_INVOKABLE void showOnlyHere(const QString &layerId);
+    Q_INVOKABLE void showInAllFrames(const QString &layerId);
+
     // camadas
     Q_INVOKABLE void setLayerProp(const QString &id, const QString &prop, const QVariant &value);
     Q_INVOKABLE void addLayer(const QString &name = {});
@@ -165,6 +201,7 @@ signals:
     void frameChanged();
     void layerChanged();
     void layersChanged();
+    void hiddenHereChanged();
     void framesChanged();
     void brushChanged();
     void smoothChanged();
@@ -198,6 +235,7 @@ private:
     QStringList m_swatches;
     QString m_tool = "brush";
     int m_fillGap = 3;
+    bool m_focus = false;
     SmoothingOptions m_smooth;
     PenMonitor m_pen;
     bool m_onion = true;
