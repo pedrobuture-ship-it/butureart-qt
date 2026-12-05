@@ -23,11 +23,10 @@ Rectangle {
                 ColumnLayout {
                     anchors { fill: parent; margins: 26; topMargin: 36 }
                     spacing: 10
-                    Rectangle {
-                        Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 92; Layout.preferredHeight: 92; radius: 22
-                        gradient: Gradient { orientation: Gradient.Horizontal
-                            GradientStop { position: 0; color: "#ff9f0a" } GradientStop { position: 0.55; color: "#ff375f" } GradientStop { position: 1; color: "#5e5ce6" } }
-                        Icon { anchors.centerIn: parent; name: "Brush"; size: 46; color: "white"; strokeWidth: 1.8 }
+                    Image {
+                        Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 96; Layout.preferredHeight: 96
+                        source: "qrc:/butureart.svg"; sourceSize: Qt.size(288, 288); smooth: true; mipmap: true
+                        fillMode: Image.PreserveAspectFit
                     }
                     Text { Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 6; text: "ButureArt"; color: c.text; font { pixelSize: 24; weight: Font.DemiBold } }
                     Text { Layout.alignment: Qt.AlignHCenter; Layout.bottomMargin: 14; horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true; wrapMode: Text.WordWrap

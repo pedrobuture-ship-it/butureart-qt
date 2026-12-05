@@ -20,6 +20,15 @@ Rectangle {
     RowLayout {
         anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
         spacing: 6
+        // mascote: o tatu-bola no canto superior esquerdo
+        Image {
+            Layout.preferredWidth: 30; Layout.preferredHeight: 30
+            source: "qrc:/butureart.svg"
+            sourceSize: Qt.size(90, 90)
+            smooth: true; mipmap: true
+            fillMode: Image.PreserveAspectFit
+            Accessible.name: "ButureArt"
+        }
         Btn { icon: "PanelLeft"; tip: qsTr("Mostrar/esconder navegador (Ctrl+0)"); onClicked: layout.navVisible = !layout.navVisible }
         Row {
             spacing: 2
