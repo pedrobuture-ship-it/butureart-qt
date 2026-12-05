@@ -41,3 +41,6 @@ Mapas e tilesets, ferramentas de rig (warp, laço, ossos), biblioteca. Veja `ROA
 
 ## Licença
 **Código aberto para estudo e uso não comercial.** O ButureArt está sob a [PolyForm Noncommercial 1.0.0](LICENSE): você pode estudar, usar (em casa, na escola, na faculdade), modificar e compartilhar, mas **não pode vender nem usar comercialmente**, e qualquer cópia ou versão modificada precisa manter o aviso de autoria do arquivo [`NOTICE`](NOTICE) (crédito a Pedro Buture). Não é "open source" no sentido da OSI, justamente por proibir o uso comercial. Componentes de terceiros: [`THIRD-PARTY.md`](THIRD-PARTY.md).
+
+## Apoie o projeto
+O ButureArt é gratuito. Se ele ajudou você, dá para apoiar o desenvolvimento com um Pix de qualquer valor. Chave Pix (aleatória): `853777c5-b781-47fc-97b7-9238093c640f`.
