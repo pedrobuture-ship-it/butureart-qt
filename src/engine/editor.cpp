@@ -560,7 +560,7 @@ void Editor::addFrame(int at, int copyFrom, bool mirror) {
             f.pivot = src.pivot;
             f.strokes = src.strokes;
             for (auto it = src.cels.begin(); it != src.cels.end(); ++it)
-                f.cels[it.key()] = mirror ? it.value().flipped(Qt::Horizontal) : it.value();
+                f.cels[it.key()] = mirror ? it.value().mirrored(true, false) : it.value();
         }
         m_doc->frames.insert(pos, f);
         m_frame = pos;
