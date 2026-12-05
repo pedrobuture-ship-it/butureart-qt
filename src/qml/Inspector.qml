@@ -177,10 +177,11 @@ Rectangle {
                     Rectangle { Layout.fillWidth: true; Layout.topMargin: 6; Layout.preferredHeight: 1; color: c.border }
                     SectionHeader {
                         text: qsTr("Referências"); Layout.fillWidth: true
+                        Btn { icon: "Image"; small: true; dim: true; tip: qsTr("Colar imagem da área de transferência (Ctrl+V)"); onClicked: if (project.pasteReference(editor.docWidth || 1024, editor.docHeight || 1024)) editor.tool = "ref" }
                         Btn { icon: "Plus"; small: true; dim: true; tip: qsTr("Importar imagem de referência"); onClicked: app.pickFiles(qsTr("Importar referência"), app.imageFilters, true, false, (p) => app.importReferences(p)) }
                     }
                     Text { visible: project.references.length === 0; Layout.fillWidth: true; Layout.leftMargin: 12; Layout.rightMargin: 12; wrapMode: Text.WordWrap
-                           text: qsTr("Importe uma foto ou desenho para usar de guia (ou arraste o arquivo para a tela). Ela fica atrás do desenho e não entra nos quadros."); color: c.textFaint; font.pixelSize: 12 }
+                           text: qsTr("Importe uma foto ou print para usar de guia: pelo +, arrastando o arquivo para a tela ou com Ctrl+V. Use a ferramenta Referências (F) para mover e puxar os cantos. Ela fica atrás do desenho e não entra nos quadros."); color: c.textFaint; font.pixelSize: 12 }
                     Repeater {
                         model: project.references
                         delegate: ColumnLayout {
@@ -189,8 +190,10 @@ Rectangle {
                             Layout.fillWidth: true; spacing: 3
                             RowLayout {
                                 Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8
+                                Rectangle { Layout.preferredWidth: 3; Layout.preferredHeight: 18; radius: 1; color: project.selectedRef === modelData.id ? c.warn : "transparent" }
                                 Btn { icon: modelData.visible ? "Eye" : "EyeOff"; small: true; dim: true; opacity: modelData.visible ? 1 : 0.4; onClicked: project.updateReference(modelData.id, "visible", !modelData.visible) }
-                                Text { Layout.fillWidth: true; text: modelData.name; color: c.text; font.pixelSize: 13; elide: Text.ElideRight }
+                                Text { Layout.fillWidth: true; text: modelData.name; color: c.text; font.pixelSize: 13; elide: Text.ElideRight
+                                       MouseArea { anchors.fill: parent; onClicked: { project.selectedRef = modelData.id; editor.tool = "ref" } } }
                                 Btn { icon: "Trash2"; small: true; dim: true; tip: qsTr("Remover referência"); onClicked: project.deleteReference(modelData.id) }
                             }
                             FieldRow { label: qsTr("Opacidade")

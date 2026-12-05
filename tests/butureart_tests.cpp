@@ -20,6 +20,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QClipboard>
 #include <QtTest>
 
 #include "engine/editor.h"
@@ -949,6 +950,69 @@ private slots:
         r.project.saveNow();
         QVERIFY(!r.editor.selecting());
         QVERIFY(r.warnings.isEmpty());
+    }
+
+    void frameCanBeHiddenFromOtherFramesOnionSkin() {
+        Rig r;
+        QVERIFY(r.ready());
+        AnimDoc *d = r.editor.doc();
+        r.editor.addFrame(-1, -1);
+        r.editor.addFrame(-1, -1);
+        QVERIFY(r.editor.frames()[1].toMap()["onion"].toBool());
+        r.editor.setFrameOnion(1, false);
+        QVERIFY(!r.editor.frames()[1].toMap()["onion"].toBool());
+        QVERIFY(d->frames[1].noOnion);
+        r.editor.undo();
+        QVERIFY(!d->frames[1].noOnion);
+        r.editor.redo();
+        // salvo e reaberto
+        r.project.saveNow();
+        const QString path = r.project.path();
+        Project q;
+        QVERIFY(q.openProject(path));
+        QVERIFY(q.animation("heroi", "idle")->frames[1].noOnion);
+        QVERIFY(!q.animation("heroi", "idle")->frames[0].noOnion);
+        QVERIFY(r.warnings.isEmpty());
+    }
+
+    void referencesPasteMoveAndResizeWithThePen() {
+        Rig r;
+        QVERIFY(r.ready());
+        QImage shot(400, 200, QImage::Format_RGB32);
+        shot.fill(Qt::green);
+        QGuiApplication::clipboard()->setImage(shot);
+        const QString id = r.project.pasteReference(r.editor.docWidth(), r.editor.docHeight());
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(r.project.selectedRef(), id);
+        r.editor.setTool("ref");
+        auto ref = [&] { return r.project.references()[0].toMap(); };
+        const double s0 = ref()["scale"].toDouble();
+        const double x0 = ref()["x"].toDouble(), y0 = ref()["y"].toDouble();
+        auto drag = [&](QPointF a, QPointF b) {
+            const QPointF pa = r.at(a.x(), a.y()), pb = r.at(b.x(), b.y());
+            tablet(r.window, QEvent::TabletPress, pa, 0.5, Qt::LeftButton, Qt::LeftButton);
+            for (int i = 1; i <= 10; ++i) tablet(r.window, QEvent::TabletMove, pa + (pb - pa) * i / 10, 0.5, Qt::NoButton, Qt::LeftButton);
+            tablet(r.window, QEvent::TabletRelease, pb, 0, Qt::LeftButton, Qt::NoButton);
+        };
+        // arrastar de dentro move
+        const QPointF mid(x0 + 200 * s0, y0 + 100 * s0);
+        drag(mid, mid + QPointF(60, 40));
+        QVERIFY(qAbs(ref()["x"].toDouble() - (x0 + 60)) <= 3 && qAbs(ref()["y"].toDouble() - (y0 + 40)) <= 3);
+        QVERIFY(qAbs(ref()["scale"].toDouble() - s0) < 1e-6);
+        // puxar o canto de baixo à direita aumenta; o de cima à esquerda fica parado
+        const double nx = ref()["x"].toDouble(), ny = ref()["y"].toDouble();
+        const QPointF br(nx + 400 * s0, ny + 200 * s0);
+        drag(br, br + QPointF(200, 100));
+        QVERIFY2(ref()["scale"].toDouble() > s0 * 1.2, qPrintable(QString::number(ref()["scale"].toDouble())));
+        QVERIFY(qAbs(ref()["x"].toDouble() - nx) <= 2 && qAbs(ref()["y"].toDouble() - ny) <= 2);
+        // clicar fora de qualquer imagem tira a seleção
+        drag(QPointF(5, 5), QPointF(6, 6));
+        QCOMPARE(r.project.selectedRef(), QString());
+        // sem imagem na área de transferência avisa em vez de falhar calado
+        QGuiApplication::clipboard()->clear();
+        QSignalSpy toasts(&r.project, &Project::toast);
+        QCOMPARE(r.project.pasteReference(100, 100), QString());
+        QCOMPARE(toasts.count(), 1);
     }
 
     void stampsFollowPressure() {

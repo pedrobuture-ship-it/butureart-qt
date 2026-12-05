@@ -20,8 +20,9 @@ Rectangle {
         { id: "picker", label: qsTr("Conta-gotas"), key: "I", icon: "Pipette" },
         { id: "hand", label: qsTr("Mão (mover tela)"), key: "H", icon: "Hand", group: true },
         { id: "pivot", label: qsTr("Pivô do quadro"), key: "P", icon: "Crosshair" },
+        { id: "ref", label: qsTr("Referências (mover e redimensionar imagens)"), key: "F", icon: "Image" },
         { id: "select", label: qsTr("Selecionar e transformar"), key: "S", icon: "BoxSelect" },
-        { id: "box", label: qsTr("Caixas (ataque, dano, encaixe, evento)"), key: "X", icon: "SquareDashed" }
+        { id: "box", label: qsTr("Caixas (ataque, dano, encaixe, evento)"), key: "X", icon: "Boxes" }
     ]
 
     ColumnLayout {
@@ -111,6 +112,29 @@ Rectangle {
                 onDropped: (drop) => {
                     const ok = drop.urls.map(String).filter(u => /\.(png|jpe?g|webp|bmp|gif)$/i.test(u))
                     if (ok.length) app.importReferences(ok); else app.toast(qsTr("Solte uma imagem (png, jpg, webp…)."))
+                }
+            }
+            // referência selecionada: moldura e alças de redimensionar
+            Item {
+                id: refLayer
+                readonly property var sel: { const l = project.references; for (const r of l) if (r.id === project.selectedRef) return r; return null }
+                visible: editor.tool === "ref" && sel !== null
+                width: editor.docWidth; height: editor.docHeight
+                transform: Matrix4x4 { matrix: canvas.viewMatrix }
+                readonly property real u: 1 / Math.max(0.05, canvas.zoom)
+                Rectangle {
+                    x: refLayer.sel ? refLayer.sel.x : 0; y: refLayer.sel ? refLayer.sel.y : 0
+                    width: refLayer.sel ? refLayer.sel.w * refLayer.sel.scale : 0; height: refLayer.sel ? refLayer.sel.h * refLayer.sel.scale : 0
+                    color: "transparent"; border.width: 2 * refLayer.u; border.color: c.warn
+                    Repeater {
+                        model: 4
+                        delegate: Rectangle {
+                            required property int index
+                            x: (index === 1 || index === 2 ? parent.width : 0) - 6 * refLayer.u
+                            y: (index >= 2 ? parent.height : 0) - 6 * refLayer.u
+                            width: 12 * refLayer.u; height: width; color: "white"; border.color: c.warn; border.width: refLayer.u
+                        }
+                    }
                 }
             }
             // seleção flutuante: moldura e alças seguem a transformação

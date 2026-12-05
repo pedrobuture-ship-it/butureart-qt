@@ -237,6 +237,7 @@ public:
     Q_INVOKABLE void clearFrame(int i);
     Q_INVOKABLE void moveFrame(int from, int to);
     Q_INVOKABLE void setHold(int i, int hold);
+    Q_INVOKABLE void setFrameOnion(int i, bool on);   // mostrar/ocultar o quadro como papel vegetal nos outros
     Q_INVOKABLE void setFramePivot(int i, double x, double y, bool has = true);
     Q_INVOKABLE void toggleLightbox(int i);
     Q_INVOKABLE QString thumbUrl(int i) const;

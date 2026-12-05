@@ -1,6 +1,9 @@
 #include "project/project.h"
 
+#include <QClipboard>
 #include <QDateTime>
+#include <QGuiApplication>
+#include <QMimeData>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -243,7 +246,13 @@ QVariantList Project::recent() const {
 
 QVariantList Project::references() const {
     QVariantList l;
-    for (const QJsonValue &v : m_json.value("references").toArray()) l << v.toObject().toVariantMap();
+    for (const QJsonValue &v : m_json.value("references").toArray()) {
+        QVariantMap m = v.toObject().toVariantMap();
+        const QImage img = const_cast<Project *>(this)->referenceImage(m["id"].toString());
+        m["w"] = img.width();
+        m["h"] = img.height();
+        l << m;
+    }
     return l;
 }
 
@@ -266,11 +275,27 @@ QString Project::importReference(const QString &pathOrUrl, int fitW, int fitH) {
     const QString path = pathOrUrl.startsWith("file:") ? QUrl(pathOrUrl).toLocalFile() : pathOrUrl;
     QImage img(path);
     if (img.isNull()) { emit toast(tr("Não foi possível ler a imagem.")); return {}; }
+    return importReferenceImage(img, QFileInfo(path).completeBaseName(), fitW, fitH);
+}
+
+QString Project::pasteReference(int fitW, int fitH) {
+    if (!isOpen()) return {};
+    const QMimeData *md = QGuiApplication::clipboard()->mimeData();
+    QImage img;
+    if (md && md->hasImage()) img = qvariant_cast<QImage>(md->imageData());
+    if (img.isNull() && md && md->hasUrls())
+        for (const QUrl &u : md->urls())
+            if (u.isLocalFile() && !QImage(u.toLocalFile()).isNull()) return importReference(u.toLocalFile(), fitW, fitH);
+    if (img.isNull()) { emit toast(tr("A área de transferência não tem imagem.")); return {}; }
+    return importReferenceImage(img, tr("colada"), fitW, fitH);
+}
+
+QString Project::importReferenceImage(QImage img, const QString &baseName, int fitW, int fitH) {
     img = img.convertedTo(QImage::Format_ARGB32_Premultiplied);
     QJsonArray refs = m_json.value("references").toArray();
     QStringList taken;
     for (const QJsonValue &v : refs) taken << v.toObject()["id"].toString();
-    const QString base = QFileInfo(path).completeBaseName();
+    const QString base = baseName.isEmpty() ? QStringLiteral("referencia") : baseName;
     const QString id = uniqueSlug(base, taken);
     QDir().mkpath(m_path + "/referencias");
     if (!img.save(m_path + "/referencias/" + id + ".png")) { emit toast(tr("Não foi possível gravar a referência.")); return {}; }
@@ -279,11 +304,70 @@ QString Project::importReference(const QString &pathOrUrl, int fitW, int fitH) {
                             {"y", int(std::lround((fitH - img.height() * scale) / 2))}, {"scale", scale}, {"opacity", 0.5}, {"visible", true}, {"above", false}});
     m_json["references"] = refs;
     m_refImages[id] = img;
+    m_selRef = id;
     m_dirtyProject = true;
     setStatus("saving");
     m_timer.start();
     emit referencesChanged();
     return id;
+}
+
+// Qual referência (e qual parte dela) está sob o ponto: a selecionada tem prioridade, depois a de cima.
+QVariantMap Project::refHit(double x, double y, double tol) const {
+    QVariantList l = references();
+    struct R { QString id; QRectF r; };
+    QList<R> rs;
+    for (const QVariant &v : l) {
+        const QVariantMap m = v.toMap();
+        if (!m.value("visible", true).toBool()) continue;
+        const double s = m.value("scale", 1).toDouble();
+        rs.append({m["id"].toString(), QRectF(m["x"].toDouble(), m["y"].toDouble(), m.value("w").toDouble() * s, m.value("h").toDouble() * s)});
+    }
+    std::stable_sort(rs.begin(), rs.end(), [&](const R &a, const R &b) { return (a.id == m_selRef) > (b.id == m_selRef); });
+    for (int pass = 0; pass < 2; ++pass)
+        for (const R &r : std::as_const(rs)) {
+            const QPointF c[4] = {r.r.topLeft(), r.r.topRight(), r.r.bottomRight(), r.r.bottomLeft()};
+            if (pass == 0) {
+                if (r.id != m_selRef) continue;
+                for (int i = 0; i < 4; ++i)
+                    if (std::hypot(c[i].x() - x, c[i].y() - y) <= tol * 1.6) return {{"id", r.id}, {"kind", 2 + i}};
+            }
+            if (r.r.contains(x, y)) return {{"id", r.id}, {"kind", 1}};
+        }
+    return {};
+}
+
+// Escala uniforme arrastando um canto; o canto oposto fica parado.
+void Project::scaleReferenceFromCorner(const QString &id, int corner, double x0, double y0, double ox, double oy, double oscale, double x, double y) {
+    Q_UNUSED(x0) Q_UNUSED(y0)
+    const QImage img = referenceImage(id);
+    if (img.isNull() || oscale <= 0) return;
+    const QRectF r(ox, oy, img.width() * oscale, img.height() * oscale);
+    const QPointF c[4] = {r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()};
+    const QPointF fix = c[(corner - 2 + 2) % 4], moving = c[corner - 2];
+    const QPointF v = moving - fix, q = QPointF(x, y) - fix;
+    const double ratio = std::clamp((q.x() * v.x() + q.y() * v.y()) / (v.x() * v.x() + v.y() * v.y()), 0.03, 20.0);
+    const QPointF tl = fix + (r.topLeft() - fix) * ratio;
+    setReferenceGeometry(id, tl.x(), tl.y(), oscale * ratio);
+}
+
+// Posição e escala de uma vez só (um redesenho por movimento do arrasto).
+void Project::setReferenceGeometry(const QString &id, double x, double y, double scale) {
+    QJsonArray refs = m_json.value("references").toArray();
+    for (int i = 0; i < refs.size(); ++i) {
+        QJsonObject o = refs[i].toObject();
+        if (o["id"].toString() != id) continue;
+        o["x"] = int(std::lround(x));
+        o["y"] = int(std::lround(y));
+        o["scale"] = std::clamp(scale, 0.02, 8.0);
+        refs[i] = o;
+        m_json["references"] = refs;
+        m_dirtyProject = true;
+        setStatus("saving");
+        m_timer.start();
+        emit referencesChanged();
+        return;
+    }
 }
 
 void Project::updateReference(const QString &id, const QString &key, const QVariant &value) {
@@ -317,6 +401,7 @@ void Project::deleteReference(const QString &id) {
     if (file.isEmpty()) return;
     m_json["references"] = keep;
     m_refImages.remove(id);
+    if (m_selRef == id) m_selRef.clear();
     QFile::remove(m_path + "/referencias/" + file);
     m_dirtyProject = true;
     setStatus("saving");
@@ -373,6 +458,7 @@ AnimDoc *Project::loadAnim(Character &c, const QString &animId) {
             f.pivot = QPointF(fo.value("pivot").toObject().value("x").toDouble(), fo.value("pivot").toObject().value("y").toDouble());
         }
         for (const QJsonValue &h : fo.value("hidden").toArray()) f.hidden.insert(h.toString());
+        f.noOnion = fo.value("noOnion").toBool();
         for (const QJsonValue &b : fo.value("boxes").toArray()) f.boxes.push_back(BoxDef::fromJson(b.toObject()));
         const QString n = frameName(i);
         for (const LayerDef &l : c.layers) {
@@ -568,6 +654,7 @@ void Project::doSave() {
                 hs.sort();
                 fo["hidden"] = QJsonArray::fromStringList(hs);
             }
+            if (f.noOnion) fo["noOnion"] = true;
             if (!f.boxes.isEmpty()) {
                 QJsonArray bs;
                 for (const BoxDef &b : f.boxes) bs << b.toJson();

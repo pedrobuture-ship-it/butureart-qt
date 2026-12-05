@@ -533,7 +533,7 @@ QVariantList Editor::frames() const {
     if (!m_doc) return l;
     for (int i = 0; i < m_doc->frames.size(); ++i) {
         const Frame &f = m_doc->frames[i];
-        l << QVariantMap{{"uid", f.uid}, {"index", i}, {"hold", f.hold}, {"hasPivot", f.hasPivot}, {"rev", f.rev}};
+        l << QVariantMap{{"uid", f.uid}, {"index", i}, {"hold", f.hold}, {"hasPivot", f.hasPivot}, {"onion", !f.noOnion}, {"rev", f.rev}};
     }
     return l;
 }
@@ -592,6 +592,12 @@ void Editor::setHold(int i, int hold) {
     hold = std::clamp(hold, 1, 99);
     if (hold == m_doc->frames[i].hold) return;
     snapshot("Duração do quadro", [&] { m_doc->frames[i].hold = hold; });
+}
+
+void Editor::setFrameOnion(int i, bool on) {
+    if (!m_doc || i < 0 || i >= m_doc->frames.size() || m_doc->frames[i].noOnion == !on) return;
+    snapshot(on ? "Mostrar quadro no papel vegetal" : "Ocultar quadro do papel vegetal", [&] { m_doc->frames[i].noOnion = !on; });
+    emit layersChanged();   // refaz o papel vegetal
 }
 
 void Editor::setFramePivot(int i, double x, double y, bool has) {

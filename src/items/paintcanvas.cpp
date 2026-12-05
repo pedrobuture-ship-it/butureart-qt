@@ -141,6 +141,7 @@ void PaintCanvas::buildOnion() {
     QPainter p(&img);
     auto draw = [&](int idx, const QColor &tint, double alpha) {
         if (idx < 0 || idx >= m_doc->frames.size() || idx == cur) return;
+        if (m_doc->frames[idx].noOnion && idx != lb) return;
         QImage t(m_doc->size(), QImage::Format_ARGB32_Premultiplied);
         composeFrame(*m_doc, idx, QRect(), t, {ComposeOpts::Onion});
         QPainter q(&t);
@@ -458,6 +459,7 @@ PaintCanvas::Mode PaintCanvas::modeFor(Qt::MouseButtons b, bool eraserEnd) const
     if (m_editor && (b & Qt::RightButton)) { const Mode m = actionMode(m_editor->penConfig()->right()); if (m != Mode::Draw) return m; }
     if (tool == "box") return Mode::Box;
     if (tool == "select") return Mode::Select;
+    if (tool == "ref") return Mode::Ref;
     if (tool == "fill" || tool == "picker" || tool == "pivot") return Mode::Click;
     if (eraserEnd || tool == "eraser") return Mode::Erase;
     return Mode::Draw;
@@ -478,6 +480,21 @@ void PaintCanvas::begin(const QPointF &ip, double pressure, Mode mode) {
     }
     if (!m_editor || !m_doc) { m_mode = Mode::None; return; }
     if (mode == Mode::Undo) { m_editor->undo(); m_mode = Mode::None; return; }
+    if (mode == Mode::Ref) {
+        Project *pr = m_editor->project();
+        const QPointF d = itemToDoc(ip.x(), ip.y());
+        const QVariantMap hit = pr ? pr->refHit(d.x(), d.y(), 8 / std::max(0.05, m_zoom)) : QVariantMap();
+        if (hit.isEmpty()) { if (pr) pr->setSelectedRef({}); m_mode = Mode::None; return; }
+        m_refId = hit["id"].toString();
+        m_refKind = hit["kind"].toInt();
+        pr->setSelectedRef(m_refId);
+        for (const QVariant &v : pr->references()) {
+            const QVariantMap m = v.toMap();
+            if (m["id"].toString() == m_refId) { m_refOrigPos = QPointF(m["x"].toDouble(), m["y"].toDouble()); m_refOrigScale = m["scale"].toDouble(); }
+        }
+        m_refStartDoc = d;
+        return;
+    }
     if (mode == Mode::Select) {
         const QPointF d = itemToDoc(ip.x(), ip.y());
         const int hit = m_editor->selHit(d.x(), d.y(), 8 / std::max(0.05, m_zoom));
@@ -539,6 +556,15 @@ void PaintCanvas::begin(const QPointF &ip, double pressure, Mode mode) {
 
 void PaintCanvas::move(const QPointF &ip, double pressure) {
     if (m_mode == Mode::Click) { setHover(ip, true); m_lastItem = ip; return; }
+    if (m_mode == Mode::Ref) {
+        setHover(ip, true);
+        Project *pr = m_editor->project();
+        const QPointF d = itemToDoc(ip.x(), ip.y());
+        if (!pr || m_refId.isEmpty()) return;
+        if (m_refKind == 1) pr->setReferenceGeometry(m_refId, m_refOrigPos.x() + d.x() - m_refStartDoc.x(), m_refOrigPos.y() + d.y() - m_refStartDoc.y(), m_refOrigScale);
+        else pr->scaleReferenceFromCorner(m_refId, m_refKind, m_refStartDoc.x(), m_refStartDoc.y(), m_refOrigPos.x(), m_refOrigPos.y(), m_refOrigScale, d.x(), d.y());
+        return;
+    }
     if (m_mode == Mode::Select) {
         setHover(ip, true);
         const QPointF d = itemToDoc(ip.x(), ip.y());
@@ -601,6 +627,7 @@ void PaintCanvas::flushPending() {
 
 void PaintCanvas::finish() {
     m_tick.stop();
+    if (m_mode == Mode::Ref) { m_refId.clear(); m_refKind = 0; }
     if (m_mode == Mode::Select && m_editor) {
         if (m_selDragKind) m_editor->endSelDrag();
         else if (m_selBand) {

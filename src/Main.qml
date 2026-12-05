@@ -57,7 +57,7 @@ ApplicationWindow {
     function importReferences(paths) {
         let n = 0
         for (const p of paths) if (project.importReference(p, editor.docWidth || 1024, editor.docHeight || 1024)) ++n
-        if (n) toast(qsTr("%1 referência(s) importada(s)").arg(n))
+        if (n) { editor.tool = "ref"; toast(qsTr("%1 referência(s) importada(s). Arraste para mover e puxe os cantos para redimensionar.").arg(n)) }
     }
     function openExport() { if (editor.hasDoc) exportSheet.show() }
     function togglePreview() { previewWin.visible = !previewWin.visible; if (previewWin.visible) previewWin.raise() }
@@ -195,6 +195,11 @@ ApplicationWindow {
     Shortcut { sequence: "Escape"; enabled: editor.selecting && !win.typing; onActivated: editor.cancelSelection() }
     Shortcut { sequence: "Delete"; enabled: editor.selecting && !win.typing; onActivated: editor.deleteSelection() }
     Shortcut { sequence: "Ctrl+A"; enabled: editor.hasDoc && editor.tool === "select" && !win.typing; onActivated: editor.selectAll() }
+    Shortcut { sequence: "F"; enabled: editor.hasDoc && !win.typing; onActivated: editor.tool = "ref" }
+    Shortcut { sequence: "Delete"; enabled: editor.tool === "ref" && project.selectedRef !== "" && !win.typing; onActivated: project.deleteReference(project.selectedRef) }
+    // Ctrl+V: cola um print ou foto copiada como referência
+    Shortcut { sequence: "Ctrl+V"; enabled: editor.hasDoc && !win.typing
+               onActivated: { if (project.pasteReference(editor.docWidth || 1024, editor.docHeight || 1024)) { editor.tool = "ref"; toast(qsTr("Imagem colada como referência.")) } } }
     Shortcut { sequence: "X"; enabled: !win.typing; onActivated: editor.tool = "box" }
     Shortcut { sequence: "B"; enabled: !win.typing; onActivated: editor.tool = "brush" }
     Shortcut { sequence: "E"; enabled: !win.typing; onActivated: editor.tool = "eraser" }

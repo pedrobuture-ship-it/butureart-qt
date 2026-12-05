@@ -36,6 +36,7 @@ class Project : public QObject {
     Q_PROPERTY(QVariantList recent READ recent NOTIFY recentChanged)
     Q_PROPERTY(QString projectsDir READ projectsDir CONSTANT)
     Q_PROPERTY(QVariantList references READ references NOTIFY referencesChanged)
+    Q_PROPERTY(QString selectedRef READ selectedRef WRITE setSelectedRef NOTIFY referencesChanged)
 
 public:
     explicit Project(QObject *parent = nullptr);
@@ -51,7 +52,14 @@ public:
     QVariantList recent() const;
     // Referências: imagens de guia (não entram nos quadros) em referencias/, descritas em project.json.
     QVariantList references() const;
+    QString selectedRef() const { return m_selRef; }
+    void setSelectedRef(const QString &id) { if (id != m_selRef) { m_selRef = id; emit referencesChanged(); } }
     Q_INVOKABLE QString importReference(const QString &path, int fitW, int fitH);
+    QString importReferenceImage(QImage img, const QString &name, int fitW, int fitH);
+    Q_INVOKABLE QString pasteReference(int fitW, int fitH);   // imagem da área de transferência (print, foto copiada)
+    Q_INVOKABLE QVariantMap refHit(double x, double y, double tol) const;   // {id, kind}: kind 1 mover, 2..5 cantos (escalar)
+    Q_INVOKABLE void setReferenceGeometry(const QString &id, double x, double y, double scale);
+    Q_INVOKABLE void scaleReferenceFromCorner(const QString &id, int corner, double x0, double y0, double ox, double oy, double oscale, double x, double y);
     Q_INVOKABLE void updateReference(const QString &id, const QString &key, const QVariant &value);
     Q_INVOKABLE void deleteReference(const QString &id);
     QImage referenceImage(const QString &id);   // carregada sob demanda do disco
@@ -115,5 +123,6 @@ private:
     QString m_status = "idle", m_error;
     qint64 m_lastBackup = 0;
     QHash<QString, QImage> m_refImages;
+    QString m_selRef;
     bool m_savingNow = false;
 };

@@ -82,8 +82,20 @@ Rectangle {
                 Row {
                     y: root.thumbH + 3; x: 6; width: parent.width - 12
                     Text { text: index + 1; color: fr.cur ? c.accent : c.textDim; font { pixelSize: 11; weight: fr.cur ? Font.DemiBold : Font.Normal } }
-                    Item { width: parent.width - 30 - (modelData.hold > 1 ? 24 : 0); height: 1 }
+                    Item { width: parent.width - 48 - (modelData.hold > 1 ? 24 : 0); height: 1 }
                     Text { visible: modelData.hold > 1; text: "×" + modelData.hold; color: c.textDim; font.pixelSize: 11 }
+                }
+                // olho: este quadro aparece (ou não) como papel vegetal nos outros quadros
+                Item {
+                    id: eye
+                    x: parent.width - 24; y: root.thumbH + 1; width: 20; height: 18; z: 6
+                    Icon { anchors.centerIn: parent; name: modelData.onion ? "Eye" : "EyeOff"; size: 14; color: modelData.onion ? c.textDim : c.textFaint }
+                    MouseArea {
+                        anchors.fill: parent; anchors.margins: -2; hoverEnabled: true
+                        onClicked: editor.setFrameOnion(index, !modelData.onion)
+                        ToolTip.visible: containsMouse; ToolTip.delay: 500
+                        ToolTip.text: modelData.onion ? qsTr("Ocultar este quadro do papel vegetal dos outros") : qsTr("Mostrar este quadro no papel vegetal dos outros")
+                    }
                 }
                 Rectangle { visible: modelData.hold > 1; anchors.bottom: parent.bottom; width: parent.width; height: 4; color: c.accent; opacity: 0.8 }
                 Rectangle { visible: modelData.hasPivot; x: parent.width - 9; y: 3; width: 6; height: 6; radius: 3; color: c.warn }
