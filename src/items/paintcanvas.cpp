@@ -53,6 +53,12 @@ PaintCanvas::PaintCanvas(QQuickItem *parent) : QQuickItem(parent) {
     setAcceptedMouseButtons(Qt::AllButtons);
     setAcceptHoverEvents(true);
     setAcceptTouchEvents(false);
+    m_tick.setInterval(15);
+    connect(&m_tick, &QTimer::timeout, this, [this] {
+        if (!m_stroke) return;
+        m_stroke->tick(double(m_clock.nsecsElapsed()) / 1e6);
+        flushPending();
+    });
     setCursor(Qt::BlankCursor);   // o contorno do pincel (QML) faz o papel do cursor
     const QByteArray path = qgetenv("BUTUREART_PENLOG");
     if (!path.isEmpty()) {
@@ -415,9 +421,11 @@ void PaintCanvas::begin(const QPointF &ip, double pressure, Mode mode) {
     if (!l || l->locked || !l->visible) { m_mode = Mode::Pan; return; }   // camada travada: ignora o traço (sem mover a tela)
     m_frameAtStroke = m_editor->frame();
     m_stroke = std::make_unique<StrokeSession>(m_doc, m_frameAtStroke, *l, m_editor->currentBrush(), m_editor->color(),
-                                               mode == Mode::Erase);
+                                               mode == Mode::Erase, 0, m_editor->smoothing(), m_zoom);
+    m_clock.start();
     const QPointF d = itemToDoc(ip.x(), ip.y());
-    m_stroke->begin(d.x(), d.y(), pressure);
+    m_stroke->begin(d.x(), d.y(), pressure, 0);
+    m_tick.start();
     flushPending();
     emit drawingChanged();
 }
@@ -435,7 +443,7 @@ void PaintCanvas::move(const QPointF &ip, double pressure) {
     setHover(ip, true);
     if (!m_stroke) { m_lastItem = ip; return; }
     const QPointF d = itemToDoc(ip.x(), ip.y());
-    m_stroke->add(d.x(), d.y(), pressure);
+    m_stroke->add(d.x(), d.y(), pressure, double(m_clock.nsecsElapsed()) / 1e6);
     flushPending();
     m_lastItem = ip;
 }
@@ -451,6 +459,7 @@ void PaintCanvas::flushPending() {
 }
 
 void PaintCanvas::finish() {
+    m_tick.stop();
     if (m_stroke) {
         m_stroke->end();
         const QRect t = m_stroke->tail();

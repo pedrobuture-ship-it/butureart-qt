@@ -300,6 +300,31 @@ private slots:
         QVERIFY(qAlpha(doc.cel(0, "linha")->pixel(100, 128)) > 250);
     }
 
+    void everySmoothingModeReachesThePen_data() {
+        QTest::addColumn<QString>("mode");
+        for (const char *m : {"none", "basic", "weighted", "stabilizer"}) QTest::newRow(m) << QString(m);
+    }
+    void everySmoothingModeReachesThePen() {
+        QFETCH(QString, mode);
+        AnimDoc doc(300, 300);
+        SmoothingOptions o;
+        o.mode = mode;
+        o.distance = mode == "stabilizer" ? 10 : 30;
+        o.delay = false;
+        StrokeSession s(&doc, 0, *doc.layer("linha"), defaultBrushes()[1], Qt::black, false, 10, o, 1.0);
+        double t = 0;
+        s.begin(20, 150, 1, t);
+        for (int x = 24; x <= 260; x += 4) { t += 8; s.add(x, 150 + 20 * std::sin(x / 25.0), 1, t); s.tick(t); }
+        s.end();
+        const QImage &im = *doc.cel(0, "linha");
+        QVERIFY2(qAlpha(im.pixel(100, int(150 + 20 * std::sin(100 / 25.0)))) > 200, qPrintable(mode));
+        // chega perto do fim (o estabilizador/peso podem ficar alguns px atrás) e não pinta fora do traço
+        bool nearEnd = false;
+        for (int x = 235; x <= 262; ++x) for (int y = 120; y < 180; ++y) nearEnd |= qAlpha(im.pixel(x, y)) > 200;
+        QVERIFY2(nearEnd, qPrintable(mode));
+        QCOMPARE(qAlpha(im.pixel(100, 20)), 0);
+    }
+
     void stampsFollowPressure() {
         const BrushDef ink = defaultBrushes()[1];
         QVERIFY(dynamics(ink, 1).radius > dynamics(ink, 0.1).radius * 3);
@@ -437,7 +462,7 @@ private slots:
         QTest::qWait(200);
         auto *insp = findItem(r.window->contentItem(), "inspector");
         QVERIFY(insp);
-        for (const QString &pane : {"tool", "layers", "props"}) {
+        for (const QString pane : {"tool", "layers", "props"}) {
             insp->setProperty("pane", pane);
             QTest::qWait(300);
             r.window->grabWindow().save(out + "/" + pane + ".png");

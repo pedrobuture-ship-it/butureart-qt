@@ -8,9 +8,9 @@ inline int div255(int x) { x += 128; return (x + (x >> 8)) >> 8; }
 }
 
 StrokeSession::StrokeSession(AnimDoc *doc, int frame, const LayerDef &layer, const BrushDef &brush, const QColor &color,
-                             bool erase, double sizeOverride)
+                             bool erase, double sizeOverride, const SmoothingOptions &smoothing, double zoom)
     : m_doc(doc), m_frame(frame), m_layerId(layer.id), m_brush(brush), m_color(color),
-      m_erase(erase || brush.kind == BrushDef::Eraser), m_walker(brush) {
+      m_erase(erase || brush.kind == BrushDef::Eraser), m_walker(brush), m_smoother(smoothing, zoom, this) {
     if (sizeOverride > 0) m_brush.size = sizeOverride;
     m_walker = StampWalker(m_brush);
     m_before = doc->ensureCel(frame, layer.id).copy();   // cópia profunda: o estado antes do traço
@@ -30,34 +30,34 @@ void StrokeSession::emit_(const QVector<Stamp> &stamps) {
     }
 }
 
-void StrokeSession::begin(double x, double y, double p) {
+void StrokeSession::begin(double x, double y, double p, double t) {
     m_rec.points.push_back({x, y, p});
-    m_prev = m_lastMid = {x, y, p};
-    m_n = 1;
+    m_began = true;
     emit_(m_walker.start({x, y, p}));
+    m_smoother.begin({x, y, p, t});
     if (!m_pending.isEmpty()) apply(m_pending);
 }
 
-void StrokeSession::feed(const P &a, const P &c, const P &e) {
-    const double len = std::hypot(c.x - a.x, c.y - a.y) + std::hypot(e.x - c.x, e.y - c.y);
-    const int n = std::clamp(int(std::ceil(len / 1.5)), 1, 64);
+// Saídas do suavizador: a reta e a Bézier viram carimbos igualmente espaçados (pressão linear em t).
+void StrokeSession::line(const SPoint &, const SPoint &b) {
+    emit_(m_walker.move({b.x, b.y, b.p}));
+}
+
+void StrokeSession::bezier(const SPoint &a, const QPointF &c1, const QPointF &c2, const SPoint &b) {
+    const double chord = std::hypot(b.x - a.x, b.y - a.y);
+    const int n = std::clamp(int(std::ceil(chord / 1.5)), 1, 96);
     for (int i = 1; i <= n; ++i) {
         const double t = double(i) / n, u = 1 - t;
-        const StrokePoint sp{u * u * a.x + 2 * u * t * c.x + t * t * e.x, u * u * a.y + 2 * u * t * c.y + t * t * e.y,
-                             u * u * a.p + 2 * u * t * c.p + t * t * e.p};
-        emit_(m_walker.move(sp));
+        const double x = u * u * u * a.x + 3 * u * u * t * c1.x() + 3 * u * t * t * c2.x() + t * t * t * b.x;
+        const double y = u * u * u * a.y + 3 * u * u * t * c1.y() + 3 * u * t * t * c2.y() + t * t * t * b.y;
+        emit_(m_walker.move({x, y, a.p + (b.p - a.p) * t}));
     }
 }
 
-void StrokeSession::add(double x, double y, double p) {
+void StrokeSession::add(double x, double y, double p, double t) {
     m_rec.points.push_back({x, y, p});
-    const P cur{x, y, p};
-    if (m_n == 0) { begin(x, y, p); return; }
-    const P mid{(m_prev.x + cur.x) / 2, (m_prev.y + cur.y) / 2, (m_prev.p + cur.p) / 2};
-    feed(m_lastMid, m_prev, mid);
-    m_lastMid = mid;
-    m_prev = cur;
-    ++m_n;
+    if (!m_began) { begin(x, y, p, t); return; }
+    m_smoother.add({x, y, p, t});
     if (!m_pending.isEmpty()) apply(m_pending);
 }
 
@@ -97,8 +97,8 @@ void StrokeSession::apply(const QRect &rect) {
 
 QRect StrokeSession::end() {
     // fecha a curva até a última amostra, para o traço terminar onde a caneta levantou
-    if (m_n > 0) {
-        feed(m_lastMid, {(m_lastMid.x + m_prev.x) / 2, (m_lastMid.y + m_prev.y) / 2, m_prev.p}, m_prev);
+    if (m_began) {
+        m_smoother.end();
         if (!m_pending.isEmpty()) apply(m_pending);
     }
     m_tail = m_pending;

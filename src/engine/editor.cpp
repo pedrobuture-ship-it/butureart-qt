@@ -10,6 +10,8 @@
 Editor::Editor(Project *project, QObject *parent) : QObject(parent), m_project(project) {
     m_all = defaultBrushes();
     m_brush = m_all[1];   // nanquim
+    m_smooth.mode = QSettings().value("smooth/mode", "basic").toString();
+    m_smooth.distance = QSettings().value("smooth/distance", 50.0).toDouble();
     m_swatches = QSettings().value("swatches", QStringList{"#1d1d1f", "#ffffff", "#ff453a", "#ff9f0a", "#ffd60a", "#30d158", "#0a84ff",
                                                            "#5e5ce6", "#bf5af2", "#ff375f", "#8e5a3c", "#f2c9a0"}).toStringList();
     m_playTimer.setTimerType(Qt::PreciseTimer);
@@ -207,6 +209,21 @@ void Editor::stepBrushSize(double factor) {
     double s = brushSize() * factor;
     if (std::abs(s - brushSize()) < 1) s = brushSize() + (factor > 1 ? 1 : -1);
     setBrushSize(std::round(s));
+}
+
+void Editor::setSmoothMode(const QString &m) {
+    if (m == m_smooth.mode || !QStringList{"none", "basic", "weighted", "stabilizer"}.contains(m)) return;
+    m_smooth.mode = m;
+    QSettings().setValue("smooth/mode", m);
+    emit smoothChanged();
+}
+
+void Editor::setSmoothDistance(double d) {
+    d = std::clamp(d, 3.0, 200.0);
+    if (qFuzzyCompare(d, m_smooth.distance)) return;
+    m_smooth.distance = d;
+    QSettings().setValue("smooth/distance", d);
+    emit smoothChanged();
 }
 
 void Editor::setGamma(double g) {

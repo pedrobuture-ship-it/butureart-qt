@@ -9,6 +9,7 @@
 
 #include "engine/animdoc.h"
 #include "engine/brush.h"
+#include "engine/smoothing.h"
 #include "input/penmonitor.h"
 
 #include "project/project.h"
@@ -28,6 +29,8 @@ class Editor : public QObject {
     Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged)
     Q_PROPERTY(QStringList swatches READ swatches NOTIFY swatchesChanged)
     Q_PROPERTY(int fillGap READ fillGap WRITE setFillGap NOTIFY brushChanged)
+    Q_PROPERTY(QString smoothMode READ smoothMode WRITE setSmoothMode NOTIFY smoothChanged)
+    Q_PROPERTY(double smoothDistance READ smoothDistance WRITE setSmoothDistance NOTIFY smoothChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged)
     Q_PROPERTY(QString undoLabel READ undoLabel NOTIFY historyChanged)
@@ -76,6 +79,11 @@ public:
     void setColor(const QColor &c);
     QStringList swatches() const { return m_swatches; }
     int fillGap() const { return m_fillGap; }
+    QString smoothMode() const { return m_smooth.mode; }
+    void setSmoothMode(const QString &m);
+    double smoothDistance() const { return m_smooth.distance; }
+    void setSmoothDistance(double d);
+    const SmoothingOptions &smoothing() const { return m_smooth; }
     void setFillGap(int g);
     bool canUndo() const { return m_doc && m_doc->history.canUndo(); }
     bool canRedo() const { return m_doc && m_doc->history.canRedo(); }
@@ -159,6 +167,7 @@ signals:
     void layersChanged();
     void framesChanged();
     void brushChanged();
+    void smoothChanged();
     void colorChanged();
     void swatchesChanged();
     void toolChanged();
@@ -189,6 +198,7 @@ private:
     QStringList m_swatches;
     QString m_tool = "brush";
     int m_fillGap = 3;
+    SmoothingOptions m_smooth;
     PenMonitor m_pen;
     bool m_onion = true;
     int m_onionBefore = 2, m_onionAfter = 1;

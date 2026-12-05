@@ -74,6 +74,12 @@ Rectangle {
                     FieldRow { label: qsTr("Pressão")
                         Slide { Layout.fillWidth: true; from: 0.4; to: 2.2; value: editor.gamma; onMoved: (v) => editor.gamma = v }
                         Text { text: editor.gamma < 0.95 ? qsTr("macia") : editor.gamma > 1.15 ? qsTr("dura") : qsTr("normal"); color: c.textDim; font.pixelSize: 12; Layout.preferredWidth: 42; horizontalAlignment: Text.AlignRight } }
+                    FieldRow { visible: editor.tool === "brush" || editor.tool === "eraser"; label: qsTr("Suavizar")
+                        Seg { model: [ { id: "none", label: qsTr("Não") }, { id: "basic", label: qsTr("Curva") }, { id: "weighted", label: qsTr("Peso") }, { id: "stabilizer", label: qsTr("Estab.") } ]
+                              current: editor.smoothMode; onPicked: (id) => editor.smoothMode = id } }
+                    FieldRow { visible: (editor.tool === "brush" || editor.tool === "eraser") && (editor.smoothMode === "weighted" || editor.smoothMode === "stabilizer"); label: qsTr("Alcance")
+                        Slide { Layout.fillWidth: true; from: 3; to: 150; value: editor.smoothDistance; onMoved: (v) => editor.smoothDistance = Math.round(v) }
+                        Text { text: Math.round(editor.smoothDistance); color: c.textDim; font.pixelSize: 12; Layout.preferredWidth: 42; horizontalAlignment: Text.AlignRight } }
                     FieldRow { visible: editor.tool === "fill"; label: qsTr("Fechar falhas")
                         Slide { Layout.fillWidth: true; from: 0; to: 12; step: 1; value: editor.fillGap; onMoved: (v) => editor.fillGap = v }
                         Text { text: editor.fillGap + " px"; color: c.textDim; font.pixelSize: 12; Layout.preferredWidth: 42; horizontalAlignment: Text.AlignRight } }

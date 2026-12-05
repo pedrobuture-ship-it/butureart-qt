@@ -1,9 +1,11 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
 #include <QPointF>
 #include <QQuickItem>
+#include <QTimer>
 #include <QTransform>
 #include <memory>
 
@@ -104,6 +106,8 @@ private:
     int m_tx = 0, m_ty = 0;
 
     std::unique_ptr<StrokeSession> m_stroke;
+    QElapsedTimer m_clock;   // tempo do traço em ms, para as tangentes e o estabilizador
+    QTimer m_tick;           // 15 ms enquanto desenha: o estabilizador e o fechamento da curva dependem do relógio
     Mode m_mode = Mode::None;
     QPointF m_lastItem;
     QPointF m_hover;
