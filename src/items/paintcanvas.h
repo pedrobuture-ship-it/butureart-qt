@@ -19,6 +19,7 @@ class PaintCanvas : public QQuickItem {
     Q_PROPERTY(Editor *editor READ editor WRITE setEditor NOTIFY editorChanged)
     Q_PROPERTY(double zoom READ zoom WRITE setZoom NOTIFY viewChanged)
     Q_PROPERTY(double viewRotation READ viewRotation WRITE setViewRotation NOTIFY viewChanged)
+    Q_PROPERTY(bool mirrored READ mirrored WRITE setMirrored NOTIFY viewChanged)
     Q_PROPERTY(QPointF hoverPos READ hoverPos NOTIFY hoverChanged)
     Q_PROPERTY(bool hovering READ hovering NOTIFY hoverChanged)
     Q_PROPERTY(bool drawing READ drawing NOTIFY drawingChanged)
@@ -36,6 +37,8 @@ public:
     void setZoom(double z);
     double viewRotation() const { return m_rot; }
     void setViewRotation(double r);
+    bool mirrored() const { return m_mirror; }
+    void setMirrored(bool v);
     QPointF hoverPos() const { return m_hover; }
     bool hovering() const { return m_hovering; }
     bool drawing() const { return m_stroke != nullptr; }
@@ -75,7 +78,8 @@ protected:
     void keyReleaseEvent(QKeyEvent *e) override;
 
 private:
-    enum class Mode { None, Draw, Erase, Pan, Click };
+    enum class Mode { None, Draw, Erase, Pan, Rotate, Click, Pick, Undo };
+    static Mode actionMode(const QString &action);
     static constexpr int TILE = 256;
 
     QTransform viewTransform() const;
@@ -112,7 +116,9 @@ private:
     QPointF m_lastItem;
     QPointF m_hover;
     bool m_hovering = false;
-    bool m_spaceDown = false;
+    bool m_spaceDown = false, m_rotDown = false, m_mirror = false;
+    double m_rotStartAngle = 0, m_rotStartRot = 0;
+    QPointF m_rotStartPan;
     bool m_tabletActive = false;   // um traço de caneta em andamento (ignora o mouse sintetizado)
     Qt::MouseButtons m_lastTabletButtons;
     int m_frameAtStroke = 0;

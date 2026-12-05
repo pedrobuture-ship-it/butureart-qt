@@ -47,6 +47,7 @@ Rectangle {
         }
         ListView {
             id: strip
+            objectName: "frameStrip"
             Layout.fillWidth: true; Layout.fillHeight: true
             orientation: ListView.Horizontal
             spacing: 6; leftMargin: 8; rightMargin: 8; topMargin: 8
@@ -55,6 +56,9 @@ Rectangle {
             ScrollBar.horizontal: ScrollBar { }
             currentIndex: editor.frame
             highlightFollowsCurrentItem: false
+            // arrastar quadros: de onde sai e onde cai (-1 = nada em andamento)
+            property int dragFrom: -1
+            property int dropIndex: -1
             onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
             delegate: Rectangle {
                 id: fr
@@ -85,9 +89,36 @@ Rectangle {
                 Rectangle { visible: modelData.hasPivot; x: parent.width - 9; y: 3; width: 6; height: 6; radius: 3; color: c.warn }
                 Rectangle { visible: editor.lightbox === index; anchors.fill: parent; radius: 7; color: "transparent"; border.color: c.accent; border.width: 2 }
                 Rectangle { visible: fr.cur; anchors.fill: parent; radius: 7; color: "transparent"; border.color: c.accent; border.width: 2 }
+                // marca de onde o quadro arrastado vai cair
+                Rectangle { visible: strip.dropIndex === index && strip.dragFrom !== index; x: strip.dropIndex > strip.dragFrom ? parent.width - 3 : 0; width: 3; height: parent.height; color: c.accent; z: 5 }
+                Rectangle { visible: strip.dragFrom === index; anchors.fill: parent; radius: 7; color: c.bgPanel; opacity: 0.55; z: 4 }
                 MouseArea {
+                    id: frMa
+                    preventStealing: true   // o arrasto move o quadro, não a faixa
                     anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onClicked: (m) => { if (m.button === Qt.RightButton) app.frameMenu(index, fr, m.x, m.y); else editor.frame = index }
+                    property real pressX: 0
+                    property bool dragged: false
+                    onPressed: (m) => { pressX = m.x; dragged = false }
+                    onPositionChanged: (m) => {
+                        if (!pressed || !(m.buttons & Qt.LeftButton)) return
+                        if (!dragged && Math.abs(m.x - pressX) < 10) return
+                        dragged = true
+                        strip.dragFrom = index
+                        const p = frMa.mapToItem(strip.contentItem, m.x, strip.topMargin + 10)
+                        const t = strip.indexAt(p.x, p.y)
+                        strip.dropIndex = t >= 0 ? t : (p.x < 0 ? 0 : strip.count - 1)
+                    }
+                    onReleased: (m) => {
+                        // o estado volta ao normal antes de mover: mover refaz os delegates
+                        const to = strip.dropIndex, was = dragged
+                        strip.dragFrom = -1; strip.dropIndex = -1
+                        if (was && to >= 0 && to !== index) editor.moveFrame(index, to)
+                    }
+                    onCanceled: { strip.dragFrom = -1; strip.dropIndex = -1; dragged = false }
+                    onClicked: (m) => {
+                        if (dragged) { dragged = false; return }
+                        if (m.button === Qt.RightButton) app.frameMenu(index, fr, m.x, m.y); else editor.frame = index
+                    }
                     onDoubleClicked: editor.togglePlay()
                 }
             }

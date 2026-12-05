@@ -213,6 +213,10 @@ struct Rig {
     Rig() : translator(dir.path() + "/language"), theme(dir.path()), skin(&theme), editor(&project) {
         registerTypes();
         qputenv("BUTUREART_HOME", (dir.path() + "/projetos").toUtf8());
+        // ajustes da caneta vêm do QSettings: cada teste parte dos padrões
+        editor.penConfig()->setMiddle("pan");
+        editor.penConfig()->setRight("erase");
+        editor.penConfig()->reset();
         project.createProject("Teste", 1024, 1024);
         project.addCharacter("Herói");
         editor.openAnim("heroi", "idle");
@@ -614,6 +618,77 @@ private slots:
         QVERIFY(r.warnings.isEmpty());
     }
 
+    void pressureCurveIsMonotonicAndRemapsButtons() {
+        PenConfig c;
+        c.reset();
+        c.setMiddle("pan");
+        c.setRight("erase");
+        // curva padrão ≈ reta
+        for (double p : {0.0, 0.25, 0.5, 0.9, 1.0}) QVERIFY2(qAbs(c.map(p) - p) < 0.02, qPrintable(QString::number(p)));
+        // curva que engrossa cedo: meia pressão já passa de 0.8
+        c.setCurveList({0.0, 0.9, 0.3, 1.0});
+        QVERIFY(c.map(0.5) > 0.8);
+        // curva "dura": precisa apertar
+        c.setCurveList({0.7, 0.0, 1.0, 0.3});
+        QVERIFY(c.map(0.5) < 0.2);
+        // nunca recua, mesmo com pontos de controle fora de ordem
+        c.setCurveList({1.0, 0.0, 0.0, 1.0});
+        double last = 0;
+        for (int i = 0; i <= 100; ++i) { const double v = c.map(i / 100.0); QVERIFY(v + 1e-6 >= last); last = v; }
+        // limiar de toque leve
+        c.reset();
+        c.setMinPressure(0.2);
+        QCOMPARE(c.map(0.1), 0.0);
+        QVERIFY(c.map(1.0) > 0.99);
+        // ações inválidas são ignoradas
+        c.setMiddle("voar");
+        QCOMPARE(c.middle(), QString("pan"));
+        c.setRight("rotate");
+        QCOMPARE(c.right(), QString("rotate"));
+        c.reset();
+        c.setRight("erase");
+    }
+
+    void penButtonsCanBeRemappedRotateAndMirror() {
+        Rig r;
+        QVERIFY(r.ready());
+        r.editor.penConfig()->reset();
+        // botão 1 passa a girar a tela
+        r.editor.penConfig()->setMiddle("rotate");
+        const QPointF c = r.canvas->mapToScene(QPointF(r.canvas->width() / 2, r.canvas->height() / 2));
+        QCOMPARE(r.canvas->viewRotation(), 0.0);
+        const double rad = 120;
+        tablet(r.window, QEvent::TabletPress, c + QPointF(rad, 0), 0.5, Qt::LeftButton, Qt::LeftButton | Qt::MiddleButton);
+        for (int i = 1; i <= 20; ++i) {
+            const double a = M_PI / 2 * i / 20;   // um quarto de volta, horário na tela
+            tablet(r.window, QEvent::TabletMove, c + QPointF(rad * std::cos(a), rad * std::sin(a)), 0.5, Qt::NoButton, Qt::LeftButton | Qt::MiddleButton);
+        }
+        tablet(r.window, QEvent::TabletRelease, c + QPointF(0, rad), 0, Qt::LeftButton, Qt::MiddleButton);
+        QVERIFY2(qAbs(r.canvas->viewRotation() - 90) < 2, qPrintable(QString::number(r.canvas->viewRotation())));
+        QVERIFY(!r.canvas->drawing());
+        QCOMPARE(r.alphaAt(500, 500), 0);   // girar não pinta
+
+        // botão 2 passa a desfazer
+        r.editor.penConfig()->setMiddle("pan");
+        r.editor.penConfig()->setRight("undo");
+        r.canvas->resetView();
+        r.canvas->fitView();
+        r.editor.setBrushId("ink");
+        r.stroke(100, 400, 300, 1, 1);
+        QVERIFY(r.alphaAt(200, 300) > 250);
+        r.stroke(10, 20, 50, 1, 1, Qt::RightButton, 4);
+        QCOMPARE(r.alphaAt(200, 300), 0);
+        r.editor.penConfig()->reset();
+
+        // espelho: o desenho vira, e o traço cai onde o ponteiro está
+        r.canvas->setMirrored(true);
+        const QPointF a = r.canvas->docToItem(100, 100), b = r.canvas->docToItem(900, 100);
+        QVERIFY(a.x() > b.x());
+        r.stroke(100, 300, 200, 1, 1);
+        QVERIFY(r.alphaAt(200, 200) > 250);
+        QVERIFY(r.warnings.isEmpty());
+    }
+
     void projectSavesAndReopens() {
         QTemporaryDir dir;
         qputenv("BUTUREART_HOME", dir.path().toUtf8());
@@ -740,6 +815,38 @@ private slots:
         QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
         QTest::mouseClick(r.window, Qt::LeftButton, Qt::AltModifier, eye("sombra").toPoint());
         QVERIFY(r.editor.solo().isEmpty());
+        QVERIFY(r.warnings.isEmpty());
+    }
+
+    void framesReorderByDragging() {
+        Rig r;
+        QVERIFY(r.ready());
+        r.window->resize(1280, 800);
+        r.editor.addFrame(-1, -1);
+        r.editor.addFrame(-1, -1);
+        r.editor.setHold(0, 2);   // marca o quadro 1 (hold = 2) para saber para onde foi
+        QTest::qWait(300);
+        QQuickItem *strip = findItem(r.window->contentItem(), "frameStrip");
+        QVERIFY(strip);
+        auto center = [&](int i) {
+            QQuickItem *it = nullptr;
+            QMetaObject::invokeMethod(strip, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, it), Q_ARG(int, i));
+            return it ? it->mapToScene(QPointF(it->width() / 2, it->height() / 2)).toPoint() : QPoint();
+        };
+        QCOMPARE(r.editor.frameCount(), 3);
+        // pega o quadro 1 e solta sobre o 3
+        const QPoint from = center(0), to = center(2);
+        QTest::mousePress(r.window, Qt::LeftButton, {}, from);
+        for (int i = 1; i <= 12; ++i) {
+            const QPointF pt = from + (to - from) * i / 12;
+            QMouseEvent mv(QEvent::MouseMove, pt, r.window->mapToGlobal(pt), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(r.window, &mv);
+        }
+        QTest::mouseRelease(r.window, Qt::LeftButton, {}, to);
+        QCOMPARE(r.editor.doc()->frames[2].hold, 2);
+        QCOMPARE(r.editor.doc()->frames[0].hold, 1);
+        r.editor.undo();
+        QCOMPARE(r.editor.doc()->frames[0].hold, 2);
         QVERIFY(r.warnings.isEmpty());
     }
 

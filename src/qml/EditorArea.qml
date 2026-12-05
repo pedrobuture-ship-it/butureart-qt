@@ -146,7 +146,8 @@ Rectangle {
                            text: Math.round(canvas.zoom * 100) + "%"; color: c.textDim; font.pixelSize: 12 }
                     Btn { icon: "ZoomIn"; small: true; tip: qsTr("Mais zoom"); onClicked: canvas.zoom = canvas.zoom * 1.25 }
                     Btn { icon: "Maximize2"; small: true; tip: qsTr("Ajustar à janela (Home)"); onClicked: canvas.fitView() }
-                    Btn { icon: "RotateCcw"; small: true; tip: qsTr("Zerar a rotação"); onClicked: canvas.viewRotation = 0 }
+                    Btn { icon: "RotateCcw"; small: true; tip: qsTr("Zerar a rotação (R + arrastar gira a tela)"); onClicked: canvas.viewRotation = 0 }
+                    Btn { icon: "FlipHorizontal2"; small: true; on: canvas.mirrored; tip: qsTr("Espelhar a vista (M)"); onClicked: canvas.mirrored = !canvas.mirrored }
                 }
             }
             // vazio

@@ -16,5 +16,6 @@ void registerTypes() {
     qmlRegisterUncreatableType<Editor>("ButureArt", 1, 0, "Editor", "criado em C++");
     qmlRegisterUncreatableType<AnimDoc>("ButureArt", 1, 0, "AnimDoc", "criado em C++");
     qmlRegisterUncreatableType<Project>("ButureArt", 1, 0, "Project", "criado em C++");
+    qmlRegisterUncreatableType<PenConfig>("ButureArt", 1, 0, "PenConfig", "criado em C++");
     qmlRegisterUncreatableType<PenMonitor>("ButureArt", 1, 0, "PenMonitor", "criado em C++");
 }

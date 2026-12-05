@@ -10,6 +10,7 @@
 #include "engine/animdoc.h"
 #include "engine/brush.h"
 #include "engine/smoothing.h"
+#include "input/penconfig.h"
 #include "input/penmonitor.h"
 
 #include "project/project.h"
@@ -36,6 +37,7 @@ class Editor : public QObject {
     Q_PROPERTY(QString undoLabel READ undoLabel NOTIFY historyChanged)
     Q_PROPERTY(QString redoLabel READ redoLabel NOTIFY historyChanged)
     Q_PROPERTY(PenMonitor *pen READ pen CONSTANT)
+    Q_PROPERTY(PenConfig *penConfig READ penConfig CONSTANT)
     Q_PROPERTY(QVariantList brushes READ brushList CONSTANT)
     Q_PROPERTY(QVariantList layers READ layers NOTIFY layersChanged)
     Q_PROPERTY(QVariantList layerRows READ layerRows NOTIFY layersChanged)
@@ -96,6 +98,7 @@ public:
     QString undoLabel() const { return m_doc ? m_doc->history.undoLabel() : QString(); }
     QString redoLabel() const { return m_doc ? m_doc->history.redoLabel() : QString(); }
     PenMonitor *pen() { return &m_pen; }
+    PenConfig *penConfig() { return &m_penCfg; }
     QVariantList brushList() const;
     QVariantList layers() const;
     QVariantList layerRows() const;
@@ -238,6 +241,7 @@ private:
     bool m_focus = false;
     SmoothingOptions m_smooth;
     PenMonitor m_pen;
+    PenConfig m_penCfg;
     bool m_onion = true;
     int m_onionBefore = 2, m_onionAfter = 1;
     int m_lightbox = -1;

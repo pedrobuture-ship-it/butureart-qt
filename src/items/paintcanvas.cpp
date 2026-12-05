@@ -186,7 +186,7 @@ QTransform PaintCanvas::viewTransform() const {
     const double dw = m_doc ? m_doc->width() : 0, dh = m_doc ? m_doc->height() : 0;
     t.translate(width() / 2 + m_pan.x(), height() / 2 + m_pan.y());
     t.rotate(m_rot);
-    t.scale(m_zoom, m_zoom);
+    t.scale(m_mirror ? -m_zoom : m_zoom, m_zoom);
     t.translate(-dw / 2, -dh / 2);
     return t;
 }
@@ -213,6 +213,15 @@ void PaintCanvas::setViewRotation(double r) {
     update();
 }
 
+void PaintCanvas::setMirrored(bool v) {
+    if (v == m_mirror) return;
+    m_autoFit = false;
+    m_mirror = v;
+    emit viewChanged();
+    emit hoverChanged();
+    update();
+}
+
 void PaintCanvas::setPaper(const QColor &c) {
     if (c == m_paper) return;
     m_paper = c;
@@ -236,6 +245,7 @@ void PaintCanvas::resetView() {
     m_pan = {0, 0};
     m_rot = 0;
     m_zoom = 1;
+    m_mirror = false;
     emit viewChanged();
     emit hoverChanged();
     update();
@@ -333,6 +343,12 @@ bool PaintCanvas::eventFilter(QObject *o, QEvent *e) {
     case QEvent::KeyPress:
     case QEvent::KeyRelease: {
         auto *k = static_cast<QKeyEvent *>(e);
+        if (k->key() == Qt::Key_R && k->modifiers() == Qt::NoModifier && !k->isAutoRepeat()) {
+            QQuickItem *f = window() ? window()->activeFocusItem() : nullptr;
+            if (f && (f->flags() & QQuickItem::ItemAcceptsInputMethod)) break;
+            m_rotDown = e->type() == QEvent::KeyPress;
+            if (m_rotDown && m_hovering) return true;
+        }
         if (k->key() == Qt::Key_Space && !k->isAutoRepeat()) {
             QQuickItem *f = window() ? window()->activeFocusItem() : nullptr;
             if (f && (f->flags() & QQuickItem::ItemAcceptsInputMethod)) break;   // digitando num campo
@@ -370,7 +386,7 @@ bool PaintCanvas::handleTablet(QTabletEvent *ev) {
         if (tip && inside && ev->type() != QEvent::TabletRelease) {
             const Mode mode = modeFor(b, eraserEnd);
             m_tabletActive = true;
-            begin(ip, pr, mode);
+            begin(ip, m_editor ? m_editor->penConfig()->map(pr) : pr, mode);
             ev->accept();
             return true;
         }
@@ -389,17 +405,31 @@ bool PaintCanvas::handleTablet(QTabletEvent *ev) {
         m_tabletActive = false;
         setHover(ip, inside);
     } else {
-        move(ip, pr);
+        move(ip, m_editor ? m_editor->penConfig()->map(pr) : pr);
     }
     ev->accept();
     return true;
 }
 
+PaintCanvas::Mode PaintCanvas::actionMode(const QString &a) {
+    if (a == "pan") return Mode::Pan;
+    if (a == "erase") return Mode::Erase;
+    if (a == "rotate") return Mode::Rotate;
+    if (a == "picker") return Mode::Pick;
+    if (a == "undo") return Mode::Undo;
+    return Mode::Draw;   // "none": o botão não faz nada de especial
+}
+
+
 PaintCanvas::Mode PaintCanvas::modeFor(Qt::MouseButtons b, bool eraserEnd) const {
     const QString tool = m_editor ? m_editor->tool() : "brush";
-    if (m_spaceDown || (b & Qt::MiddleButton) || tool == "hand") return Mode::Pan;
+    if (m_spaceDown || tool == "hand") return Mode::Pan;
+    if (m_rotDown) return Mode::Rotate;
+    // botões laterais da caneta (e botão do meio/direito do mouse) fazem o que está nos ajustes da caneta
+    if (m_editor && (b & Qt::MiddleButton)) { const Mode m = actionMode(m_editor->penConfig()->middle()); if (m != Mode::Draw) return m; }
+    if (m_editor && (b & Qt::RightButton)) { const Mode m = actionMode(m_editor->penConfig()->right()); if (m != Mode::Draw) return m; }
     if (tool == "fill" || tool == "picker" || tool == "pivot") return Mode::Click;
-    if (eraserEnd || (b & Qt::RightButton) || tool == "eraser") return Mode::Erase;
+    if (eraserEnd || tool == "eraser") return Mode::Erase;
     return Mode::Draw;
 }
 
@@ -408,7 +438,17 @@ void PaintCanvas::begin(const QPointF &ip, double pressure, Mode mode) {
     m_lastItem = ip;
     setHover(ip, true);
     if (mode == Mode::Pan) return;
+    if (mode == Mode::Rotate) {
+        const QPointF c(width() / 2, height() / 2);
+        m_rotStartAngle = std::atan2(ip.y() - c.y(), ip.x() - c.x());
+        m_rotStartRot = m_rot;
+        m_rotStartPan = m_pan;
+        m_autoFit = false;
+        return;
+    }
     if (!m_editor || !m_doc) { m_mode = Mode::None; return; }
+    if (mode == Mode::Undo) { m_editor->undo(); m_mode = Mode::None; return; }
+    if (mode == Mode::Pick) { const QPointF d = itemToDoc(ip.x(), ip.y()); m_editor->pickAt(d.x(), d.y()); m_mode = Mode::Click; return; }
     if (mode == Mode::Click) {
         const QPointF d = itemToDoc(ip.x(), ip.y());
         const QString tool = m_editor->tool();
@@ -432,6 +472,18 @@ void PaintCanvas::begin(const QPointF &ip, double pressure, Mode mode) {
 
 void PaintCanvas::move(const QPointF &ip, double pressure) {
     if (m_mode == Mode::Click) { setHover(ip, true); m_lastItem = ip; return; }
+    if (m_mode == Mode::Rotate) {
+        const QPointF c(width() / 2, height() / 2);
+        double delta = (std::atan2(ip.y() - c.y(), ip.x() - c.x()) - m_rotStartAngle) * 180 / M_PI;
+        m_rot = std::fmod(m_rotStartRot + delta, 360.0);
+        // gira a vista em torno do centro da área: a posição do desenho gira junto
+        m_pan = QTransform().rotate(delta).map(m_rotStartPan);
+        m_lastItem = ip;
+        emit viewChanged();
+        emit hoverChanged();
+        update();
+        return;
+    }
     if (m_mode == Mode::Pan) {
         m_autoFit = false;
         m_pan += ip - m_lastItem;

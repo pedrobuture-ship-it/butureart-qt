@@ -169,6 +169,7 @@ ApplicationWindow {
     Shortcut { sequence: ","; enabled: editor.hasDoc && !win.typing; onActivated: editor.step(-1) }
     Shortcut { sequence: "."; enabled: editor.hasDoc && !win.typing; onActivated: editor.step(1) }
     Shortcut { sequence: "Alt+O"; onActivated: editor.onion = !editor.onion }
+    Shortcut { sequence: "M"; enabled: !win.typing; onActivated: if (canvas) canvas.mirrored = !canvas.mirrored }
     Shortcut { sequence: "Home"; enabled: !win.typing; onActivated: if (canvas) canvas.fitView() }
     Shortcut { sequence: "B"; enabled: !win.typing; onActivated: editor.tool = "brush" }
     Shortcut { sequence: "E"; enabled: !win.typing; onActivated: editor.tool = "eraser" }
