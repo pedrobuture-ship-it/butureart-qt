@@ -38,6 +38,9 @@ Também: camadas por contexto (tela/papel vegetal/prévia/exportação), grupos,
 ## Ainda não portado
 Mapas e tilesets, ferramentas de rig (warp, laço, ossos), biblioteca. Veja `ROADMAP.md` para o que mais falta.
 
+## Site
+A página do projeto está em `site/` (HTML estático, PT/EN, no estilo do site do ButureBlocks). Veja `site/README.md`.
+
 ## Testes
 `bin/test` (QtTest offscreen, inclui a janela real e o projeto antigo). `tools/test-real.sh` pilota o app real no Wayland com uma caneta virtual (uinput) e analisa o log de pressão. `BUTUREART_SHOTS=<pasta> ./build/butureart_tests screenshots` gera capturas dos painéis.
 

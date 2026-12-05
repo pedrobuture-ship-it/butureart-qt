@@ -5,7 +5,7 @@ são de terceiros e continuam com as próprias licenças.
 
 | Componente | Uso | Licença |
 |---|---|---|
-| Qt 6 (Quick, Quick Controls 2, Multimedia, Svg, DBus, Test) | interface e motor | LGPL-3.0 (ligação dinâmica) |
+| Qt 6 (Core, Gui, Network, Qml, Quick, Quick Controls 2, DBus, Concurrent; Test nos testes) | interface e motor | LGPL-3.0 (ligação dinâmica) |
 | Lucide | ícones (convertidos em `src/qml/Icons.js` por `tools/icons.mjs`) | ISC |
 | FFmpeg | exportação de GIF, APNG, WebP, MP4 e WebM (chamado como programa externo, não incluído) | LGPL-2.1+ ou GPL, conforme a build instalada |
 | Arquivos iniciais dos apps do Omarchy (`bin/`, `src/theme.*`, `src/translator.*`, `.github/`) | base do projeto | MIT, abaixo |

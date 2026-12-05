@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>ButureArt — tatu-bola</title>
+  <defs>
+    <clipPath id="ball"><circle cx="132" cy="128" r="88"/></clipPath>
+    <radialGradient id="shell" cx="36%" cy="28%" r="85%">
+      <stop offset="0" stop-color="#9a7c3b"/>
+      <stop offset="1" stop-color="#4a381a"/>
+    </radialGradient>
+  </defs>
+  <!-- tile: amarelo fosco -->
+  <rect width="256" height="256" rx="58" fill="#d9b84c"/>
+  <ellipse cx="136" cy="223" rx="74" ry="9" fill="#2b2410" opacity=".22"/>
+  <!-- casco -->
+  <circle cx="132" cy="128" r="88" fill="url(#shell)"/>
+  <g clip-path="url(#ball)" fill="none" stroke="#2b2410" stroke-linecap="round">
+    <!-- cintas: como paralelos de uma esfera vista de cima -->
+    <path d="M30 76 Q132 112 234 76" stroke-width="6"/>
+    <path d="M26 108 Q132 148 238 108" stroke-width="6"/>
+    <path d="M26 142 Q132 182 238 142" stroke-width="6"/>
+    <path d="M34 176 Q132 214 230 176" stroke-width="6"/>
+    <!-- placas (escalonadas entre as cintas) -->
+    <g stroke-width="3.5" opacity=".55">
+      <path d="M62 84 l-2 18 M92 92 l-1 18 M132 96 v18 M172 92 l1 18 M202 84 l2 18"/>
+      <path d="M48 120 l-1 18 M80 128 l-1 18 M112 132 l0 18 M152 132 l0 18 M184 128 l1 18 M216 120 l1 18"/>
+      <path d="M62 154 l-2 18 M92 162 l-1 18 M132 166 v18 M172 162 l1 18 M202 154 l2 18"/>
+    </g>
+    <!-- escudo da testa -->
+    <path d="M30 76 Q132 112 234 76 L234 30 L30 30 Z" fill="#b99a4e" stroke="none" opacity=".5"/>
+    <path d="M30 76 Q132 112 234 76" stroke-width="6"/>
+  </g>
+  <circle cx="132" cy="128" r="88" fill="none" stroke="#2b2410" stroke-width="7"/>
+  <!-- brilho -->
+  <path d="M86 70 Q104 50 130 45" fill="none" stroke="#f3e7c0" stroke-width="7" stroke-linecap="round" opacity=".5"/>
+  <!-- cabeça encaixando na bolinha: orelha, focinho e olho -->
+  <g stroke="#2b2410" stroke-width="6" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M70 168 L58 144 L90 156 Z" fill="#b99a4e"/>
+    <path d="M62 178 Q60 160 86 160 Q112 160 114 184 Q112 204 84 206 L46 214 Q40 196 62 178 Z" fill="#ecdcab"/>
+  </g>
+  <circle cx="86" cy="178" r="5.5" fill="#2b2410"/>
+  <circle cx="87.8" cy="176" r="1.8" fill="#f3e7c0"/>
+  <circle cx="49" cy="209" r="3.6" fill="#2b2410"/>
+  <path d="M98 192 q8 4 14 -2" fill="none" stroke="#2b2410" stroke-width="3.5" stroke-linecap="round" opacity=".6"/>
+</svg>

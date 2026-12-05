@@ -227,7 +227,7 @@ struct Rig {
         editor.penConfig()->setMiddle("pan");
         editor.penConfig()->setRight("erase");
         editor.penConfig()->reset();
-        project.createProject("Teste", 1024, 1024);
+        project.createProject(qEnvironmentVariable("BUTUREART_RIG_NAME", "Teste"), 1024, 1024);
         project.addCharacter("Herói");
         editor.openAnim("heroi", "idle");
         QCoreApplication::installTranslator(&translator);
@@ -1372,6 +1372,89 @@ private slots:
         QMetaObject::invokeMethod(r.window, "openExport");
         QTest::qWait(400);
         r.window->grabWindow().save(out + "/exportar.png");
+    }
+
+    void siteShots() {
+        // Só com BUTUREART_SHOTS=<pasta>: capturas 1600x1000 para o site (docs/art/tatu.png como animação de exemplo).
+        const QString out = qEnvironmentVariable("BUTUREART_SHOTS");
+        const QString art = QString(BUTUREART_SOURCE_DIR) + "/docs/art/tatu.png";
+        if (out.isEmpty() || !QFile::exists(art)) QSKIP("defina BUTUREART_SHOTS (e tenha docs/art/tatu.png)");
+        QDir().mkpath(out);
+        qputenv("BUTUREART_RIG_NAME", "Tatu Rolante");
+        Rig r;
+        QVERIFY(r.ready());
+        r.window->resize(1600, 1000);
+        r.project.renameCharacter("heroi", "Tatu");
+        r.project.renameAnimation("heroi", "idle", "Rolando");
+        const QImage tatu(art);
+        AnimDoc *d = r.editor.doc();
+        for (int i = 0; i < 6; ++i) {
+            if (i > 0) r.editor.addFrame(-1, -1);
+            QImage &cel = d->ensureCel(i, "linha");
+            cel.fill(Qt::transparent);
+            QPainter p(&cel);
+            p.setRenderHint(QPainter::SmoothPixmapTransform);
+            const double size = 360;
+            p.translate(170 + i * 150, 540);
+            p.rotate(i * 55);
+            p.drawImage(QRectF(-size * 0.516, -size * 0.5, size, size), tatu);
+            d->notifyPainted(i, QRect());
+            d->notifyEdited(i);
+        }
+        // cor e sombra em outras camadas, para a lista de camadas parecer de verdade
+        {
+            QImage &cor = d->ensureCel(2, "cor");
+            QPainter p(&cor);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(217, 184, 76, 200));
+            p.drawEllipse(QPointF(170 + 2 * 150 + 20, 540 + 10), 70, 30);
+        }
+        r.editor.setFrame(2);
+        r.editor.setFrameOnion(5, false);
+        r.editor.createGroup("Corpo");
+        r.editor.setLayerGroup("cor", d->groups[0].id);
+        r.editor.setLayerGroup("sombra", d->groups[0].id);
+        r.editor.setLayerProp("rascunho", "visible", false);
+        r.editor.setLayerId("linha");
+        r.editor.setTool("brush");
+        QTest::qWait(500);
+        auto *insp = findItem(r.window->contentItem(), "inspector");
+        QVERIFY(insp);
+        auto shot = [&](const QString &name, const QString &pane) {
+            if (!pane.isEmpty()) insp->setProperty("pane", pane);
+            QTest::qWait(400);
+            QVERIFY(r.window->grabWindow().save(out + "/" + name + ".png"));
+        };
+        shot("editor", "layers");
+        shot("pincel", "tool");
+        // caixas de acerto e dano
+        r.editor.setBoxKind("hit");
+        r.editor.addBox("hit", 150, 300, 330, 330);
+        r.editor.addBox("hurt", 260, 360, 120, 120);
+        r.editor.addBox("attach", 320, 300);
+        r.editor.setTool("box");
+        shot("caixas", "props");
+        r.editor.setSelectedBox(-1);
+        // seleção flutuante com a bola girada
+        r.editor.setTool("select");
+        QVERIFY(r.editor.selectRect(0, 0, 1024, 1024));
+        r.editor.rotateSelection(25);
+        r.editor.scaleSelection(1.15);
+        shot("selecao", "tool");
+        r.editor.commitSelection();
+        r.editor.undo();
+        r.editor.setTool("brush");
+        // tema claro
+        r.skin.setMode("light");
+        shot("claro", "layers");
+        r.skin.setMode("dark");
+        QMetaObject::invokeMethod(r.window, "openCanvasSize");
+        shot("tamanho", "props");
+        QTest::keyClick(r.window, Qt::Key_Escape);
+        QTest::qWait(300);
+        QMetaObject::invokeMethod(r.window, "openExport");
+        shot("exportar", "");
+        QVERIFY(r.warnings.isEmpty());
     }
 
     void screenshots() {
