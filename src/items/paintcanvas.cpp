@@ -59,7 +59,9 @@ PaintCanvas::PaintCanvas(QQuickItem *parent) : QQuickItem(parent) {
         m_stroke->tick(double(m_clock.nsecsElapsed()) / 1e6);
         flushPending();
     });
-    setCursor(Qt::BlankCursor);   // o contorno do pincel (QML) faz o papel do cursor
+    connect(this, &PaintCanvas::hoverChanged, this, &PaintCanvas::updateCursor);
+    connect(this, &PaintCanvas::viewChanged, this, &PaintCanvas::updateCursor);
+    updateCursor();
     const QByteArray path = qgetenv("BUTUREART_PENLOG");
     if (!path.isEmpty()) {
         m_log = std::make_unique<QFile>(QString::fromLocal8Bit(path));
@@ -86,6 +88,7 @@ void PaintCanvas::setEditor(Editor *e) {
         connect(m_editor, &Editor::docChanged, this, [this] { rebuild(); m_autoFit = true; geometryChange(QRectF(position(), size()), QRectF(position(), size())); });
         connect(m_editor, &Editor::frameChanged, this, &PaintCanvas::rebuild);
         connect(m_editor, &Editor::brushChanged, this, &PaintCanvas::hoverChanged);
+        connect(m_editor, &Editor::toolChanged, this, &PaintCanvas::updateCursor);
         connect(m_editor, &Editor::onionChanged, this, [this] { buildOnion(); recompose(QRect()); });
         connect(m_editor, &Editor::layersChanged, this, [this] { buildOnion(); recompose(QRect()); });
         connect(m_editor, &Editor::selectionDirty, this, [this](const QRect &r) { recompose(r); });
@@ -222,6 +225,18 @@ QTransform PaintCanvas::viewTransform() const {
 
 QPointF PaintCanvas::docToItem(double x, double y) const { return viewTransform().map(QPointF(x, y)); }
 QPointF PaintCanvas::itemToDoc(double x, double y) const { return viewTransform().inverted().map(QPointF(x, y)); }
+
+// Só o pincel e a borracha esconderam o cursor, e só quando o contorno desenhado (QML) é grande o bastante para vê-lo.
+// Nas demais ferramentas, e com pincel pequeno, aparece um cursor de verdade; sem isso o ponteiro "sumia" sobre o quadro.
+void PaintCanvas::updateCursor() {
+    const QString tool = m_editor ? m_editor->tool() : QString();
+    Qt::CursorShape s = Qt::CrossCursor;
+    if (m_mode == Mode::Pan) s = Qt::ClosedHandCursor;
+    else if (m_spaceDown || tool == "hand") s = Qt::OpenHandCursor;
+    else if (tool == "ref") s = Qt::SizeAllCursor;
+    else if (tool == "brush" || tool == "eraser") s = ringRadius() * 2 >= 12 ? Qt::BlankCursor : Qt::CrossCursor;
+    if (cursor().shape() != s) setCursor(s);
+}
 
 double PaintCanvas::ringRadius() const { return m_editor ? std::max(1.5, m_editor->brushSize() * m_zoom / 2) : 4; }
 
@@ -382,6 +397,7 @@ bool PaintCanvas::eventFilter(QObject *o, QEvent *e) {
             QQuickItem *f = window() ? window()->activeFocusItem() : nullptr;
             if (f && (f->flags() & QQuickItem::ItemAcceptsInputMethod)) break;   // digitando num campo
             m_spaceDown = e->type() == QEvent::KeyPress;
+            updateCursor();
             if (m_spaceDown && m_hovering) return true;
         }
         break;

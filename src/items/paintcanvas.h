@@ -48,6 +48,7 @@ public:
     bool hovering() const { return m_hovering; }
     bool drawing() const { return m_stroke != nullptr; }
     double ringRadius() const;
+    void updateCursor();   // cursor do sistema conforme a ferramenta (o pincel grande usa o contorno desenhado)
     bool brushLike() const { return m_editor && (m_editor->tool() == "brush" || m_editor->tool() == "eraser"); }
     QColor paper() const { return m_paper; }
     void setPaper(const QColor &c);

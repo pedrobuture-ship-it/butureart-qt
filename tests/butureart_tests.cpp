@@ -1082,6 +1082,26 @@ private slots:
         QCOMPARE(p.animation(id, p.tree()[0].toMap()["animations"].toList()[0].toMap()["id"].toString())->size(), QSize(1920, 1080));
     }
 
+    void cursorNeverVanishesOverTheCanvas() {
+        Rig r;
+        QVERIFY(r.ready());
+        auto *cv = findItem(r.window->contentItem(), "canvas");
+        QVERIFY(cv);
+        // ferramentas sem contorno desenhado mostram um cursor de verdade
+        for (const QString tool : {"fill", "picker", "pivot", "select", "box", "ref"}) {
+            r.editor.setTool(tool);
+            QVERIFY2(cv->cursor().shape() != Qt::BlankCursor, qPrintable(tool));
+        }
+        r.editor.setTool("hand");
+        QCOMPARE(cv->cursor().shape(), Qt::OpenHandCursor);
+        // pincel grande usa o contorno (cursor do sistema escondido); pincel pequeno mostra a cruz
+        r.editor.setTool("brush");
+        r.editor.setBrushSize(200);
+        QCOMPARE(cv->cursor().shape(), Qt::BlankCursor);
+        r.editor.setBrushSize(2);
+        QCOMPARE(cv->cursor().shape(), Qt::CrossCursor);
+    }
+
     void stampsFollowPressure() {
         const BrushDef ink = defaultBrushes()[1];
         QVERIFY(dynamics(ink, 1).radius > dynamics(ink, 0.1).radius * 3);
