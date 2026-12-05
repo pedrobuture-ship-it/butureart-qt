@@ -51,6 +51,10 @@ public:
     int addFrame(int at = -1);   // devolve o índice criado
     int frameIndex(const QString &uid) const;
 
+    // Muda o tamanho da tela. "canvas": o desenho fica no tamanho, ancorado em (ax, ay) de 0 a 1 (corta ou ganha espaço);
+    // "scale": o desenho é escalado de forma uniforme para caber, centralizado. Devolve a transformação aplicada.
+    QTransform resizeCanvas(int w, int h, const QString &mode, double ax, double ay);
+
     const QImage *cel(int frame, const QString &layerId) const;
     QImage &ensureCel(int frame, const QString &layerId);
     void setCel(int frame, const QString &layerId, const QImage &img);

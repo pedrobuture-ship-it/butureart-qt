@@ -255,20 +255,95 @@ ApplicationWindow {
         id: newProjectSheet
         title: qsTr("Novo projeto")
         okText: qsTr("Criar")
-        okEnabled: projName.text.trim().length > 0
-        property int size: 1024
+        property int cw: 1024
+        property int ch: 1024
+        okEnabled: projName.text.trim().length > 0 && cw >= 16 && cw <= 8192 && ch >= 16 && ch <= 8192
         onAccepted: {
-            if (!project.createProject(projName.text.trim(), size, size)) return
+            if (!project.createProject(projName.text.trim(), cw, ch)) return
             const id = project.addCharacter(qsTr("Personagem"))
-            const ch = project.tree.find(x => x.id === id)
-            if (ch && ch.animations.length) editor.openAnim(id, ch.animations[0].id)
+            const chr = project.tree.find(x => x.id === id)
+            if (chr && chr.animations.length) editor.openAnim(id, chr.animations[0].id)
         }
         Text { text: qsTr("Nome do projeto"); color: win.c.textDim; font.pixelSize: 13 }
         Pill { id: projName; Layout.fillWidth: true; onAccepted: { newProjectSheet.accepted(); newProjectSheet.close() } }
         Text { text: qsTr("Tamanho do quadro (px)"); color: win.c.textDim; font.pixelSize: 13 }
         Seg {
-            model: [ { id: "512", label: "512" }, { id: "1024", label: "1024" }, { id: "2048", label: "2048" } ]
-            current: String(newProjectSheet.size); onPicked: (id) => newProjectSheet.size = parseInt(id)
+            Layout.fillWidth: true
+            model: [ { id: "512x512", label: "512" }, { id: "1024x1024", label: "1024" }, { id: "2048x2048", label: "2048" },
+                     { id: "1920x1080", label: "1920×1080" }, { id: "1080x1920", label: "1080×1920" } ]
+            current: newProjectSheet.cw + "x" + newProjectSheet.ch
+            onPicked: (id) => { const p = id.split("x"); newProjectSheet.cw = parseInt(p[0]); newProjectSheet.ch = parseInt(p[1]) }
+        }
+        RowLayout {
+            Layout.fillWidth: true; spacing: 8
+            Text { text: qsTr("Largura"); color: win.c.textDim; font.pixelSize: 12 }
+            Pill { Layout.preferredWidth: 72; text: String(newProjectSheet.cw); inputMethodHints: Qt.ImhDigitsOnly; onAccepted: newProjectSheet.cw = parseInt(text) || newProjectSheet.cw }
+            Text { text: qsTr("Altura"); color: win.c.textDim; font.pixelSize: 12 }
+            Pill { Layout.preferredWidth: 72; text: String(newProjectSheet.ch); inputMethodHints: Qt.ImhDigitsOnly; onAccepted: newProjectSheet.ch = parseInt(text) || newProjectSheet.ch }
+            Text { Layout.fillWidth: true; text: qsTr("16 a 8192"); color: win.c.textFaint; font.pixelSize: 12; horizontalAlignment: Text.AlignRight }
+        }
+    }
+
+    // Tamanho da tela do personagem aberto (todas as animações dele)
+    function openCanvasSize() {
+        if (!editor.hasDoc) return
+        const t = editor.tabs[editor.tabIndex]
+        canvasSheet.charId = t.charId
+        canvasSheet.charName = t.charName
+        canvasSheet.cw = editor.docWidth
+        canvasSheet.ch = editor.docHeight
+        canvasSheet.oldW = editor.docWidth
+        canvasSheet.oldH = editor.docHeight
+        canvasSheet.open()
+    }
+    Sheet {
+        id: canvasSheet
+        title: qsTr("Tamanho da tela")
+        okText: qsTr("Aplicar")
+        property string charId; property string charName
+        property int oldW: 1024; property int oldH: 1024
+        property int cw: 1024; property int ch: 1024
+        property string mode: "canvas"
+        property real ax: 0.5; property real ay: 0.5
+        okEnabled: cw >= 16 && cw <= 8192 && ch >= 16 && ch <= 8192 && (cw !== oldW || ch !== oldH)
+        onAccepted: {
+            if (project.resizeCanvas(charId, cw, ch, mode, ax, ay)) toast(qsTr("Tela de %1 agora é %2×%3.").arg(charName).arg(cw).arg(ch))
+        }
+        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: win.c.textDim; font.pixelSize: 13
+               text: qsTr("Vale para todas as animações de %1 (hoje %2×%3). Uma cópia de segurança é feita antes e não dá para desfazer depois.").arg(canvasSheet.charName).arg(canvasSheet.oldW).arg(canvasSheet.oldH) }
+        RowLayout {
+            Layout.fillWidth: true; spacing: 8
+            Text { text: qsTr("Largura"); color: win.c.textDim; font.pixelSize: 12 }
+            Pill { Layout.preferredWidth: 72; text: String(canvasSheet.cw); inputMethodHints: Qt.ImhDigitsOnly; onAccepted: canvasSheet.cw = parseInt(text) || canvasSheet.cw }
+            Text { text: qsTr("Altura"); color: win.c.textDim; font.pixelSize: 12 }
+            Pill { Layout.preferredWidth: 72; text: String(canvasSheet.ch); inputMethodHints: Qt.ImhDigitsOnly; onAccepted: canvasSheet.ch = parseInt(text) || canvasSheet.ch }
+            Text { Layout.fillWidth: true; text: qsTr("16 a 8192"); color: win.c.textFaint; font.pixelSize: 12; horizontalAlignment: Text.AlignRight }
+        }
+        Text { text: qsTr("O que fazer com o desenho"); color: win.c.textDim; font.pixelSize: 13 }
+        Seg {
+            Layout.fillWidth: true
+            model: [ { id: "canvas", label: qsTr("Manter o tamanho dele") }, { id: "scale", label: qsTr("Escalar para caber") } ]
+            current: canvasSheet.mode; onPicked: (id) => canvasSheet.mode = id
+        }
+        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: win.c.textFaint; font.pixelSize: 12
+               text: canvasSheet.mode === "canvas" ? qsTr("A tela ganha ou perde espaço em volta; o que sair da borda é cortado. Escolha de que lado.")
+                                                   : qsTr("O desenho todo é redimensionado, mantendo a proporção, e fica centralizado.") }
+        // âncora 3x3: de que lado a tela cresce ou encolhe
+        Item {
+            visible: canvasSheet.mode === "canvas"
+            Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 96; Layout.preferredHeight: 96
+            Repeater {
+                model: 9
+                delegate: Rectangle {
+                    required property int index
+                    readonly property real gx: (index % 3) / 2
+                    readonly property real gy: Math.floor(index / 3) / 2
+                    x: (index % 3) * 34; y: Math.floor(index / 3) * 34; width: 28; height: 28; radius: 6
+                    readonly property bool on: Math.abs(gx - canvasSheet.ax) < 0.01 && Math.abs(gy - canvasSheet.ay) < 0.01
+                    color: on ? win.c.accent : win.c.bgInput; border.color: on ? win.c.accent : win.c.border
+                    MouseArea { anchors.fill: parent; onClicked: { canvasSheet.ax = parent.gx; canvasSheet.ay = parent.gy } }
+                }
+            }
         }
     }
 

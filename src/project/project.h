@@ -74,6 +74,9 @@ public:
     Q_INVOKABLE QString addAnimation(const QString &charId, const QString &name);
     Q_INVOKABLE void renameAnimation(const QString &charId, const QString &animId, const QString &name);
     Q_INVOKABLE void renameCharacter(const QString &charId, const QString &name);
+    // Tamanho da tela de um personagem (todas as animações dele). Faz uma cópia de segurança antes e não dá para desfazer.
+    Q_INVOKABLE bool resizeCanvas(const QString &charId, int w, int h, const QString &mode, double anchorX, double anchorY);
+    Q_INVOKABLE QSize canvasSize(const QString &charId) const;
     Q_INVOKABLE void deleteAnimation(const QString &charId, const QString &animId);
     Q_INVOKABLE QString charName(const QString &charId) const;
     Q_INVOKABLE QString animName(const QString &charId, const QString &animId) const;

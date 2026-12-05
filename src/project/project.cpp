@@ -409,6 +409,40 @@ void Project::deleteReference(const QString &id) {
     emit referencesChanged();
 }
 
+QSize Project::canvasSize(const QString &charId) const {
+    const auto it = m_chars.constFind(charId);
+    return it == m_chars.constEnd() ? QSize() : QSize(it->w, it->h);
+}
+
+bool Project::resizeCanvas(const QString &charId, int w, int h, const QString &mode, double ax, double ay) {
+    if (!isOpen() || !m_chars.contains(charId)) return false;
+    if (w < 16 || h < 16 || w > 8192 || h > 8192) { emit toast(tr("O tamanho precisa ficar entre 16 e 8192 px.")); return false; }
+    Character &c = m_chars[charId];
+    if (w == c.w && h == c.h) return true;
+    emit aboutToSave();   // aplica o que estiver flutuando e grava o que falta antes da cópia de segurança
+    doSave();
+    backup();
+    const QStringList anims = c.animations;
+    QTransform t;
+    bool first = true;
+    for (const QString &aid : anims) {
+        AnimDoc *d = animation(charId, aid);
+        if (!d) continue;
+        const QTransform ti = d->resizeCanvas(w, h, mode, std::clamp(ax, 0.0, 1.0), std::clamp(ay, 0.0, 1.0));
+        if (first) { t = ti; first = false; }
+        m_structDocs.insert(d);
+        touch(d);
+    }
+    c.pivot = t.map(c.pivot);
+    c.w = w;
+    c.h = h;
+    m_dirtyChars.insert(charId);
+    m_timer.start();
+    setStatus("saving");
+    emit changed();
+    return true;
+}
+
 // ───────── árvore ─────────
 
 QVariantList Project::tree() const {

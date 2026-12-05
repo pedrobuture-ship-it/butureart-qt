@@ -13,6 +13,8 @@ Port do ButureArt para **Qt 6 Quick/QML + C++**. Mesmo visual (estilo Xcode), me
 
 **Camadas que você escolhe onde aparecem.** Cada camada tem olhos separados para a tela, o papel vegetal, a prévia e a exportação, mais solo, grupos, vistas salvas e esconder a camada só em alguns quadros. Cada quadro também tem um olho na linha do tempo para sair do papel vegetal dos outros.
 
+**Tamanho livre.** O quadro pode ter qualquer largura e altura de 16 a 8192 px (1920×1080, 1080×1920…), e dá para mudar depois em Projeto › Tamanho da tela, mantendo o desenho no tamanho ou escalando.
+
 **Pincel e exportação.** O pincel tem pressão com curva ajustável, quatro modos de suavização e botões laterais remapeáveis. Exporta spritesheet com JSON no estilo Aseprite, `SpriteFrames.tres` do Godot, sequência PNG, GIF, APNG, WebP, MP4 e WebM, inclusive pela linha de comando.
 
 <p align="center">

@@ -175,3 +175,41 @@ void composeFrame(const AnimDoc &doc, int frame, const QRect &rect, QImage &dst,
         i = j;
     }
 }
+
+QTransform AnimDoc::resizeCanvas(int w, int h, const QString &mode, double ax, double ay) {
+    QTransform t;
+    double s = 1;
+    if (mode == "scale") {
+        s = std::min(double(w) / m_w, double(h) / m_h);
+        t.translate((w - m_w * s) / 2, (h - m_h * s) / 2);
+        t.scale(s, s);
+    } else {
+        t.translate(std::round((w - m_w) * ax), std::round((h - m_h) * ay));
+    }
+    for (Frame &f : frames) {
+        for (auto it = f.cels.begin(); it != f.cels.end(); ++it) {
+            QImage out(w, h, QImage::Format_ARGB32_Premultiplied);
+            out.fill(Qt::transparent);
+            QPainter p(&out);
+            p.setRenderHint(QPainter::SmoothPixmapTransform, mode == "scale" && s != 1);
+            p.setTransform(t);
+            p.drawImage(0, 0, it.value());
+            it.value() = out;
+        }
+        if (f.hasPivot) f.pivot = t.map(f.pivot);
+        for (BoxDef &b : f.boxes) {
+            const QPointF o = t.map(QPointF(b.x, b.y));
+            b.x = std::round(o.x());
+            b.y = std::round(o.y());
+            b.w = std::round(b.w * s);
+            b.h = std::round(b.h * s);
+        }
+        f.strokes.clear();   // os traços guardados eram do tamanho antigo
+        ++f.rev;
+    }
+    m_w = w;
+    m_h = h;
+    history.clear();
+    for (int i = 0; i < frames.size(); ++i) markDirty(i);
+    return t;
+}

@@ -1015,6 +1015,73 @@ private slots:
         QCOMPARE(toasts.count(), 1);
     }
 
+    void canvasSizeChangesForEveryAnimationOfTheCharacter() {
+        Rig r;
+        QVERIFY(r.ready());
+        AnimDoc *d = r.editor.doc();
+        const int ow = d->width(), oh = d->height();
+        const QString second = r.project.addAnimation("heroi", "Correr");
+        QVERIFY(!second.isEmpty());
+        r.editor.openAnim("heroi", "idle");
+        d = r.editor.doc();
+        {
+            QPainter p(&d->ensureCel(0, "linha"));
+            p.fillRect(100, 100, 50, 50, Qt::red);
+        }
+        d->frames[0].hasPivot = true;
+        d->frames[0].pivot = QPointF(120, 130);
+        r.editor.setFrame(0);
+        r.editor.addBox("hit", 100, 100, 50, 50);
+        QVERIFY(!r.project.resizeCanvas("heroi", 8, 8, "canvas", 0.5, 0.5));   // fora dos limites
+        QVERIFY(!r.project.resizeCanvas("heroi", 9000, 100, "canvas", 0.5, 0.5));
+
+        // aumentar mantendo o tamanho do desenho, ancorado no centro: tudo desloca metade da diferença
+        QVERIFY(r.project.resizeCanvas("heroi", ow + 200, oh + 100, "canvas", 0.5, 0.5));
+        d = r.editor.doc();
+        QCOMPARE(d->size(), QSize(ow + 200, oh + 100));
+        QCOMPARE(r.editor.docWidth(), ow + 200);
+        QCOMPARE(d->cel(0, "linha")->size(), d->size());
+        QVERIFY(qAlpha(d->cel(0, "linha")->pixel(100 + 100 + 10, 100 + 50 + 10)) > 250);
+        QCOMPARE(qAlpha(d->cel(0, "linha")->pixel(110, 110)), 0);
+        QCOMPARE(d->frames[0].pivot, QPointF(220, 180));
+        QCOMPARE(r.editor.boxes()[0].toMap()["x"].toInt(), 200);
+        QCOMPARE(r.project.canvasSize("heroi"), QSize(ow + 200, oh + 100));
+        // a outra animação, que nem estava aberta, também mudou
+        AnimDoc *o = r.project.animation("heroi", second);
+        QVERIFY(o);
+        QCOMPARE(o->size(), d->size());
+        QVERIFY(!d->history.canUndo());   // não dá para desfazer
+
+        // escalar para caber: metade da largura e altura, o quadrado vermelho vira metade e fica centralizado
+        QVERIFY(r.project.resizeCanvas("heroi", (ow + 200) / 2, (oh + 100) / 2, "scale", 0.5, 0.5));
+        d = r.editor.doc();
+        QCOMPARE(d->size(), QSize((ow + 200) / 2, (oh + 100) / 2));
+        QVERIFY(qAlpha(d->cel(0, "linha")->pixel(110, 90)) > 200);   // (200..250, 150..200) / 2 = (100..125, 75..100)
+        QVERIFY(qAbs(d->frames[0].pivot.x() - 110) < 1.5);
+
+        // salvo e reaberto com os tamanhos novos
+        r.project.saveNow();
+        const QString path = r.project.path();
+        Project q;
+        QVERIFY(q.openProject(path));
+        QCOMPARE(q.canvasSize("heroi"), QSize((ow + 200) / 2, (oh + 100) / 2));
+        QCOMPARE(q.animation("heroi", "idle")->cel(0, "linha")->size(), QSize((ow + 200) / 2, (oh + 100) / 2));
+        QCOMPARE(q.animation("heroi", second)->size(), QSize((ow + 200) / 2, (oh + 100) / 2));
+        // cópia de segurança feita antes
+        QVERIFY(QDir(path + "/.butureart/backups").exists());
+        QVERIFY(r.warnings.isEmpty());
+    }
+
+    void newProjectsCanHaveAnySize() {
+        QTemporaryDir dir;
+        qputenv("BUTUREART_HOME", dir.path().toUtf8());
+        Project p;
+        QVERIFY(p.createProject("Wide", 1920, 1080));
+        const QString id = p.addCharacter("Fulano");
+        QCOMPARE(p.canvasSize(id), QSize(1920, 1080));
+        QCOMPARE(p.animation(id, p.tree()[0].toMap()["animations"].toList()[0].toMap()["id"].toString())->size(), QSize(1920, 1080));
+    }
+
     void stampsFollowPressure() {
         const BrushDef ink = defaultBrushes()[1];
         QVERIFY(dynamics(ink, 1).radius > dynamics(ink, 0.1).radius * 3);
@@ -1287,6 +1354,12 @@ private slots:
         QMetaObject::invokeMethod(r.window, "openExport");
         QTest::qWait(400);
         r.window->grabWindow().save(out + "/export.png");
+        QMetaObject::invokeMethod(r.window, "openCanvasSize");
+        QTest::qWait(400);
+        r.window->grabWindow().save(out + "/canvas.png");
+        QMetaObject::invokeMethod(r.window, "newProject");
+        QTest::qWait(400);
+        r.window->grabWindow().save(out + "/newproject.png");
     }
 
     void eyesToggleDragAndSolo() {
