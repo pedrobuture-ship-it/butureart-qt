@@ -1,6 +1,8 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QPainter>
+#include <QJsonArray>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QStyleHints>
 #include <QPointingDevice>
@@ -27,6 +29,8 @@
 #include "items/framethumbs.h"
 #include "skin.h"
 #include "items/animpreview.h"
+#include "project/exportcontroller.h"
+#include "project/exporter.h"
 #include "items/paintcanvas.h"
 #include "registertypes.h"
 #include "theme.h"
@@ -207,6 +211,7 @@ struct Rig {
     Skin skin;
     Project project;
     Editor editor;
+    ExportController exporter{&project};
     QQmlApplicationEngine engine;
     QStringList warnings;
     QQuickWindow *window = nullptr;
@@ -231,6 +236,7 @@ struct Rig {
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("editor", &editor);
         engine.rootContext()->setContextProperty("project", &project);
+        engine.rootContext()->setContextProperty("exporter", &exporter);
         engine.rootContext()->setContextProperty("ui", &skin);
         engine.addImageProvider("frame", new FrameThumbs(&editor));
         engine.load(QUrl("qrc:/Main.qml"));
@@ -552,6 +558,161 @@ private slots:
         QVERIFY(!d->layer("linha")->visible);   // a vista aplicada ficou salva como estado atual
     }
 
+    // ───── exportação ─────
+
+    static ExportInput sampleExport() {
+        ExportInput in;
+        in.charId = "heroi";
+        in.charName = "Herói";
+        in.canvas = QSize(100, 80);
+        auto mk = [&](const QString &id, const QString &name, int n, const QString &loop) {
+            ExportAnim a;
+            a.id = id; a.name = name; a.fps = 10; a.loop = loop;
+            for (int i = 0; i < n; ++i) {
+                QImage img(in.canvas, QImage::Format_ARGB32_Premultiplied);
+                img.fill(Qt::transparent);
+                QPainter p(&img);
+                p.fillRect(QRect(20 + i * 5, 30, 10, 20), Qt::red);   // o corte pega a união dos quadros
+                a.frames << img;
+                a.holds << (i == 1 ? 3 : 1);
+                a.pivots << QPointF(25 + i * 5, 50);
+            }
+            in.anims << a;
+        };
+        mk("idle", "Idle", 3, "loop");
+        mk("andar", "Andar", 2, "pingpong");
+        return in;
+    }
+
+    void exportSheetWritesPngAndAsepriteJson() {
+        QTemporaryDir dir;
+        ExportOptions o;
+        o.outDir = dir.path();
+        o.format = "sheet";
+        o.padding = 1;
+        const ExportResult r = runExport(sampleExport(), o);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(r.files.size(), 2);
+        QFile f(dir.path() + "/heroi.json");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject j = QJsonDocument::fromJson(f.readAll()).object();
+        const QJsonArray frames = j["frames"].toArray();
+        QCOMPARE(frames.size(), 5);   // 3 + 2, sem repetir (a duração leva o tempo)
+        QCOMPARE(frames[1].toObject()["duration"].toInt(), 300);   // hold 3 a 10 fps
+        QCOMPARE(frames[0].toObject()["duration"].toInt(), 100);
+        const QJsonArray tags = j["meta"].toObject()["frameTags"].toArray();
+        QCOMPARE(tags.size(), 2);
+        QCOMPARE(tags[1].toObject()["from"].toInt(), 3);
+        QCOMPARE(tags[1].toObject()["direction"].toString(), QString("pingpong"));
+        // cortou o espaço vazio: a célula é menor que o canvas e o pivô acompanha o corte
+        const QJsonObject fr = frames[0].toObject()["frame"].toObject();
+        QVERIFY(fr["w"].toInt() < 100 && fr["h"].toInt() < 80);
+        QCOMPARE(frames[0].toObject()["pivot"].toObject()["y"].toInt() > 0, true);
+        // cada quadro está no lugar dito pelo JSON, com a tinta dentro
+        const QImage sheet(dir.path() + "/heroi.png");
+        QCOMPARE(sheet.size(), QSize(j["meta"].toObject()["size"].toObject()["w"].toInt(), j["meta"].toObject()["size"].toObject()["h"].toInt()));
+        for (const QJsonValue &v : frames) {
+            const QJsonObject rect = v.toObject()["frame"].toObject();
+            bool ink = false;
+            for (int y = rect["y"].toInt(); y < rect["y"].toInt() + rect["h"].toInt(); ++y)
+                for (int x = rect["x"].toInt(); x < rect["x"].toInt() + rect["w"].toInt(); ++x) ink |= qAlpha(sheet.pixel(x, y)) > 200;
+            QVERIFY(ink);
+        }
+    }
+
+    void exportGodotAndSequenceAndScale() {
+        QTemporaryDir dir;
+        ExportOptions o;
+        o.outDir = dir.path();
+        o.format = "godot";
+        o.expandHolds = false;
+        QVERIFY(runExport(sampleExport(), o).ok);
+        QFile f(dir.path() + "/heroi.tres");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString tres = QString::fromUtf8(f.readAll());
+        QVERIFY(tres.contains("type=\"SpriteFrames\""));
+        QVERIFY(tres.contains("&\"idle\"") && tres.contains("&\"andar\""));
+        QCOMPARE(tres.count("[sub_resource"), 5);
+        QVERIFY(tres.contains("\"speed\": 10.0"));
+        QVERIFY(tres.contains("res://heroi.png"));
+        // pingpong vira uma lista de ida e volta no .tres? com 2 quadros não há miolo: continua com 2
+        QCOMPARE(tres.count("SubResource(\"AtlasTexture_"), 5);
+
+        QTemporaryDir d2;
+        ExportOptions s;
+        s.outDir = d2.path();
+        s.format = "sequence";
+        s.expandHolds = true;
+        QVERIFY(runExport(sampleExport(), s).ok);
+        QCOMPARE(QDir(d2.path()).entryList({"*.png"}).size(), (1 + 3 + 1) + (1 + 3));   // um arquivo por tick de cada animação
+        // escala
+        QTemporaryDir d3, d4;
+        ExportOptions a, b;
+        a.outDir = d3.path(); b.outDir = d4.path(); b.scale = 2;
+        QVERIFY(runExport(sampleExport(), a).ok && runExport(sampleExport(), b).ok);
+        const QImage one(d3.path() + "/heroi.png"), two(d4.path() + "/heroi.png");
+        QVERIFY(two.width() > one.width() * 1.7);
+        // erros claros
+        ExportOptions bad;
+        QVERIFY(!runExport(sampleExport(), bad).ok);
+        bad.outDir = d3.path(); bad.format = "xyz";
+        QVERIFY(!runExport(sampleExport(), bad).ok);
+    }
+
+    void exportVideoFormatsThroughFfmpeg() {
+        if (QStandardPaths::findExecutable("ffmpeg").isEmpty()) QSKIP("sem ffmpeg");
+        for (const QString &fmt : {"gif", "mp4"}) {
+            QTemporaryDir dir;
+            ExportOptions o;
+            o.outDir = dir.path();
+            o.format = fmt;
+            const ExportResult r = runExport(sampleExport(), o);
+            QVERIFY2(r.ok, qPrintable(fmt + ": " + r.error));
+            QCOMPARE(r.files.size(), 2);
+            for (const QString &f : r.files) QVERIFY(QFileInfo(f).size() > 100);
+        }
+    }
+
+    void commandLineChecksAndExportsWithoutAWindow() {
+        QTemporaryDir dir;
+        qputenv("BUTUREART_HOME", dir.path().toUtf8());
+        QString path;
+        {
+            Project p;
+            QVERIFY(p.createProject("CLI", 128, 128));
+            path = p.path();
+            p.addCharacter("Herói");
+            AnimDoc *d = p.animation("heroi", "idle");
+            fillCel(*d, 0, "linha", Qt::black);
+            p.saveNow();
+        }
+        const QString exe = QCoreApplication::applicationDirPath() + "/butureart";
+        auto run = [&](const QStringList &args, int *code) {
+            QProcess pr;
+            pr.setProgram(exe);
+            pr.setArguments(args);
+            pr.start();
+            pr.waitForFinished(60000);
+            *code = pr.exitCode();
+            return QString::fromUtf8(pr.readAllStandardOutput());
+        };
+        int code = -1;
+        QJsonObject chk = QJsonDocument::fromJson(run({"check", path, "--json"}, &code).toUtf8()).object();
+        QCOMPARE(code, 0);
+        QVERIFY(chk["ok"].toBool());
+        QCOMPARE(chk["characters"].toArray()[0].toObject()["animations"].toArray().size(), 1);
+        const QString out = dir.path() + "/saida";
+        const QJsonObject ex = QJsonDocument::fromJson(run({"export", path, "--format", "godot", "--out", out, "--json"}, &code).toUtf8()).object();
+        QCOMPARE(code, 0);
+        QVERIFY(ex["ok"].toBool());
+        QVERIFY(QFile::exists(out + "/heroi.tres") && QFile::exists(out + "/heroi.png"));
+        run({"export", path, "--format", "nada", "--json"}, &code);
+        QCOMPARE(code, 1);
+        run({"check", dir.path() + "/nao-existe", "--json"}, &code);
+        QCOMPARE(code, 1);
+        QVERIFY(run({"--help"}, &code).contains("butureart export"));
+    }
+
     void stampsFollowPressure() {
         const BrushDef ink = defaultBrushes()[1];
         QVERIFY(dynamics(ink, 1).radius > dynamics(ink, 0.1).radius * 3);
@@ -777,6 +938,9 @@ private slots:
         nav->setProperty("pane", "anims");
         QTest::qWait(200);
         r.window->grabWindow().save(out + "/anims.png");
+        QMetaObject::invokeMethod(r.window, "openExport");
+        QTest::qWait(400);
+        r.window->grabWindow().save(out + "/export.png");
     }
 
     void eyesToggleDragAndSolo() {

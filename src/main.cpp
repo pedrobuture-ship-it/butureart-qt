@@ -10,8 +10,10 @@
 #include <QTimer>
 #include <QUrl>
 
+#include "cli.h"
 #include "engine/editor.h"
 #include "items/framethumbs.h"
+#include "project/exportcontroller.h"
 #include "project/project.h"
 #include "skin.h"
 #include "registertypes.h"
@@ -19,10 +21,17 @@
 #include "translator.h"
 
 int main(int argc, char *argv[]) {
+    // comandos sem janela (export, check…): o QGuiApplication aborta sem display, então decide antes
+    QStringList cliArgs;
+    for (int i = 1; i < argc; ++i) cliArgs << QString::fromLocal8Bit(argv[i]);
+    const bool cli = isCliCommand(cliArgs);
+    if (cli) qputenv("QT_QPA_PLATFORM", "offscreen");
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("butureart");
     app.setApplicationVersion("0.1.0");
     app.setOrganizationName("butureart");
+    if (cli) return runCli(cliArgs);
 
     // Matches the window to butureart.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
@@ -53,12 +62,14 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    ExportController exporter(&project);
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("editor", &editor);
     engine.rootContext()->setContextProperty("project", &project);
+    engine.rootContext()->setContextProperty("exporter", &exporter);
     engine.rootContext()->setContextProperty("ui", &skin);
     engine.addImageProvider("frame", new FrameThumbs(&editor));
     engine.load(QUrl("qrc:/Main.qml"));

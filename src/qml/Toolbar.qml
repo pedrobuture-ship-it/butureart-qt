@@ -97,6 +97,7 @@ Rectangle {
             icon: "FolderOpen"; iconSize: 15; tip: qsTr("Projeto")
             onClicked: app.showMenu(this, [
                 { label: qsTr("Salvar agora"), kbd: "Ctrl+S", fn: () => project.saveNow() },
+                { label: qsTr("Exportar…"), icon: "Upload", kbd: "Ctrl+E", fn: () => app.openExport(), disabled: !editor.hasDoc },
                 { label: qsTr("Abrir rápido…"), kbd: "Ctrl+Shift+O", fn: () => app.openQuick() },
                 { sep: true },
                 { label: qsTr("Fechar projeto"), icon: "House", fn: () => project.closeProject() } ])
